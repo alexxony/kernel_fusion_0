@@ -1,0 +1,17 @@
+[options]
+mode bmc
+depth 40
+
+[engines]
+smtbmc boolector
+
+[script]
+# CRIT-001 fix: read pre-elaborated RTLIL produced by the slang FV flow (gen/regen_formal.sh).
+# yosys read_verilog -sv -formal does NOT elaborate SV bind -> 0 property cells (old vacuous suite).
+# The slang FV wrapper (ctrl_fsm_fv: DUT + props inline-instantiated, internals via hierarchical
+# refs, guaranteed power-on reset) arms REAL $check/$cover cells against the DRIVEN FSM state.
+read_rtlil ctrl_fsm_fv.il
+prep -top ctrl_fsm_fv
+
+[files]
+gen/ctrl_fsm_fv.il

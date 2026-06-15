@@ -1,0 +1,31 @@
+
+10. Printing statistics.
+
+=== attn_core_top ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+   101014        - wires
+   126059        - wire bits
+      355        - public wires
+    24792        - public wire bits
+       16        - ports
+       44        - port bits
+   122580 2.13E+05 cells
+     3534 3.76E+03   AND2_X1
+    12991 1.38E+04   AOI21_X1
+    17856  7.6E+04   DFFQ_X1
+     3828 1.73E+04   DFFRNQ_X1
+     4956 2.64E+03   INV_X1
+    24848 3.97E+04   MUX2_X1
+    11437 9.13E+03   NAND2_X1
+    12471 9.95E+03   NOR2_X1
+    13127  1.4E+04   OAI21_X1
+     1559 1.66E+03   OR2_X1
+     8949 1.43E+04   XNOR2_X1
+     7024 1.12E+04   XOR2_X1
+
+   Chip area for module '\attn_core_top': 213387.004000
+     of which used for sequential elements: 93313.008000 (43.73%)
+

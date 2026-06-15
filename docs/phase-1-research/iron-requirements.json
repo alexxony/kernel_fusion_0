@@ -1,0 +1,336 @@
+{
+  "phase": "phase-1-research",
+  "authority": 1,
+  "project": "fused-single-head-attention-core",
+  "source_spec": "specs/attention-core-spec.md",
+  "date": "2026-06-14",
+  "requirements": [
+    {
+      "id": "REQ-F-001",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "high",
+      "description": "Compute single-head scaled-dot-product attention O = softmax(QK^T * 1/sqrt(d_k)) * V for one attention head, fusing QK^T, softmax, and score*V into one streaming datapath.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "1 Overview", "line": 7 },
+      "acceptance_criteria": [
+        "Output O equals numpy fixed-point golden model O bit-exact for all directed and random test vectors (zero mismatching elements).",
+        "All three sub-operations (QK^T score, softmax normalization, score*V) execute within a single DUT instance with no external memory round-trip between them."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": [],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-002",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "low",
+      "description": "Fixed problem dimensions: seq_len N=32, d_k=32, d_v=32, heads=1. Q is N x d_k, K is N x d_k, V is N x d_v, O is N x d_v. No runtime configurability.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "2 Problem Dimensions", "line": 14 },
+      "acceptance_criteria": [
+        "RTL parameters N=32, d_k=32, d_v=32 are compile-time constants (localparam or parameter), not driven by runtime ports.",
+        "Q, K, V each accept exactly 32x32 INT8 elements; O produces exactly 32x32 elements.",
+        "No port or register selects a different seq_len, d_k, or d_v at runtime."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-001"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-003",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "low",
+      "description": "Q, K, V inputs are ALL signed INT8 (8-bit two's complement, range -128..127). The single spec cell 'signed' (§3 line 31) applies uniformly to Q, K, AND V. score*V therefore uses signed*signed multiplication. An unsigned-V variant is explicitly OUT OF SCOPE unless the user overrides.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3 Precision / Numeric Format", "line": 31 },
+      "acceptance_criteria": [
+        "Q, K, AND V input ports are each exactly 8 bits per element and interpreted as signed two's complement (range -128..127). All three operands are signed; V is NOT unsigned.",
+        "score*V multiplication is signed(weight) * signed(V): V is sign-extended into the score*V accumulator.",
+        "Golden numpy model reads identical signed int8 (-128..127) input values for Q, K, V and produces matching intermediate dot products."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-002"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-004",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "medium",
+      "description": "QK^T dot product accumulates over d_k=32 INT8*INT8 product terms into an INT32 accumulator. Accumulator width must be proven sufficient for no overflow.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3 Precision / Numeric Format", "line": 32 },
+      "acceptance_criteria": [
+        "Worst-case |sum| = 32 * 128 * 128 = 524288 (signed INT8 max-magnitude product is (-128)*(-128)=+16384, accumulated over d_k=32), which fits in signed INT32 (range +-2147483647) with >11 bits headroom (524288 ~= 2^19); documented in design notes.",
+        "QK^T accumulator register is exactly 32 bits signed.",
+        "No QK^T accumulation result saturates or wraps for any INT8 input combination (verified against golden model over full random sweep)."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-003"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-005",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "medium",
+      "description": "Raw QK^T scores are scaled by 1/sqrt(d_k) in fixed-point before softmax. With d_k=32, 1/sqrt(d_k) = 1/sqrt(32) ~= 0.176776695.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3 Precision / Numeric Format", "line": 33 },
+      "acceptance_criteria": [
+        "VALUE-SHARING CONTRACT (iron): the 1/sqrt(d_k) = 1/sqrt(32) = 0.176776695 scale factor MUST be frozen as exactly ONE fixed-point integer value, shared verbatim (byte-for-byte) by RTL and the numpy golden. Recommended Q0.16: round(0.176776695 * 65536) = 11585. The exact Q-format is a Phase-2 decision (OPEN-1-007, tied to the score Qm.f), but that there is a SINGLE shared rounded constant (not two independently-rounded values) is iron and verified now.",
+        "Scale factor 1/sqrt(32) is represented as a fixed-point constant whose value and Q-format are identical between RTL and numpy golden (same rounded constant, same fractional bits).",
+        "Scaled score = round(raw_int32 * scale_const) using the locked rounding mode (REQ-F-011), bit-exact vs golden for all vectors."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-004", "REQ-F-011"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-F-005] Spec states 'fixed-point' scaling but does not specify the Qm.f format (integer/fractional bit split) of the scaled score. The scaled-score Qm.f decision is owned by OPEN-1-007 (which also fixes the exp-LUT index Q-format and notes consistency with the score Q-format). Only the exact Q-format/rounded integer is deferred; the value-sharing contract (single frozen constant, recommend Q0.16=11585) is iron per acceptance_criteria[0] and must be locked before bit-exact verification."
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-006",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "high",
+      "description": "Softmax uses online max-subtract for numerical stability: subtract the running/row max m from each score before exp(). Selected softmax flavor is per-row two-pass (no running rescale of the O accumulator) per C1. NOTE: spec §4 wording ('single streaming pass', 'rescale accumulator') literally reads as true-online (C3), but its BINDING intent is the no-NxN-writeback / O(N) running-state fusion property (see REQ-F-010), which two-pass C1 satisfies. C1 streaming K twice does NOT violate that intent. C1 chosen as primary for bit-exact safety; C3 is a stretch (OPEN-1-003).",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3,4 Precision/Fusion", "line": 34 },
+      "acceptance_criteria": [
+        "For every row, exp() input is (scaled_score_j - m) where m = max over j of scaled_score_j for that row.",
+        "Softmax numerator/denominator computation order matches numpy golden exactly (same max-subtract, same sum order), yielding bit-exact normalized weights.",
+        "No exp() input exceeds the LUT clamp range without explicit saturation matching the golden model.",
+        "Sum accumulator l = sum of up to 32 exp values, each in Q1.15 (max value 1.0). Worst-case l_max = 32 * 1.0 = 32.0, which needs 6 integer bits + 15 fractional bits = Q6.15 (21-bit minimum). l therefore fits in a 32-bit (or 24-bit) container with headroom; this width is the iron contract. Exact reciprocal-index Q-format of l is confirmed in Phase 2 (OPEN-1-006)."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-005", "REQ-F-007", "REQ-F-008"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-007",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "medium",
+      "description": "exp() is implemented as a 256-entry direct lookup table (no interpolation).",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3 Precision / Numeric Format", "line": 35 },
+      "acceptance_criteria": [
+        "exp LUT has exactly 256 entries, addressed directly (no interpolation between entries).",
+        "Each LUT entry value is identical between RTL ROM/array initialization and the numpy golden LUT (byte-for-byte / value-for-value).",
+        "LUT input index derivation (Q-format and clamp) is shared verbatim with the golden model.",
+        "exp argument domain is NON-POSITIVE: after max-subtract the argument (scaled_score_j - m) is always <= 0, so the 256 entries map a SIGNED non-positive argument over [arg_min, 0]. The domain is (-inf, 0] clamped at a defined lower bound arg_min; arguments more negative than arg_min underflow and are flushed to the smallest LUT entry (exp -> 0). The clamp bound arg_min and exact index Q-format are shared verbatim with numpy (exact value is the Phase-2 OPEN-1-007 decision)."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-006"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-F-007] Spec fixes 256 entries but not the input Q-format mapping (exp argument range -> 8-bit index) nor the clamp range for arguments outside the table. Carried as OPEN-1-007."
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-008",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "medium",
+      "description": "Reciprocal of the softmax denominator (1/l, where l = sum of exp) is computed via a fixed-point LUT (not Newton-Raphson iteration).",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3 Precision / Numeric Format", "line": 36 },
+      "acceptance_criteria": [
+        "1/l is obtained from a lookup table; no iterative refinement (Newton-Raphson) logic is present.",
+        "Reciprocal LUT entries and the index-normalization scheme are identical between RTL and numpy golden.",
+        "Normalized weight w_j = exp_j * (1/l) is bit-exact vs golden for all vectors.",
+        "Reciprocal input range is BOUNDED: because max-subtract forces at least one exp term to exp(0)=1.0, the sum l >= 1.0 always. For N=32, l is in [1.0, 32.0] and 1/l is in [1/32, 1.0]. There is NO divide-by-zero. The l=1.0 (or quantized-to-1.0) edge maps to the LUT's maximum output (1.0). The exact LUT size / index normalization / output Q-format are the Phase-2 OPEN-1-006 decision."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-006"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-F-008] Spec fixes LUT method but not the reciprocal LUT size, the normalization/indexing of l into the table, nor its output Q-format. Carried as OPEN-1-006."
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-009",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "medium",
+      "description": "score*V accumulation: normalized fixed-point scores multiply SIGNED INT8 V elements (signed*signed) and accumulate over N=32 keys into an INT32 accumulator per output element. V is signed per REQ-F-003.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3 Precision / Numeric Format", "line": 37 },
+      "acceptance_criteria": [
+        "score*V accumulator width must be SIZED so that N=32 terms of (exp_out in Q1.15, max value ~1.0) x (SIGNED V in INT8, |V|<=128) do not overflow. Worst-case |acc| (in integer-V units, pre-1/l-normalize, accumulating un-normalized exp_j*V_j) <= 32 * 1.0 * 128 = 4096 (using signed |V|_max=128, not 127), i.e. << 2^31 even after the Q1.15 fractional scaling (4096 * 2^15 = 134,217,728 = 2^27 < 2^31). A 32-bit signed container therefore holds the worst case with >= 4 bits of headroom (2^27 vs 2^31) given exp_out <= 1.0 in Q1.15. CONDITIONAL: this bound holds for exp_out Q1.15 (max 1.0); final exact container width is confirmed in Phase 2 once the exp-output Q-format and O-acc Q-format are locked (OPEN-1-007).",
+        "Accumulation is of un-normalized exp_j*V_j (the single 1/l multiply is applied once at output normalize, B8->B9), so the accumulator never holds normalized weights; this is the worst case the headroom bound above covers.",
+        "No overflow/wrap for any legal exp-weight (Q1.15, <=1.0) and SIGNED INT8 V combination (V in -128..127), per the documented bound above; verified against golden model over full random sweep.",
+        "Result bit-exact vs numpy golden for all vectors."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-008", "REQ-F-003"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-F-009] The 32-bit container is PROVEN sufficient for exp_out in Q1.15 (max 1.0). The final exact accumulator width and the O-acc Q-format depend on the exp-output Q-format, which is a Phase-2 open decision (OPEN-1-007). The conditional bound in acceptance_criteria[0] is the iron contract; the exact width confirmation is Phase 2."
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-010",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "high",
+      "description": "Fusion constraint: NO full N x N (32x32) score matrix is written back to memory. Only O(N) / O(d) running state (running max m, running sum l, score-row buffer, O accumulator) is materialized. Single streaming pass over K/V.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "4 Fusion Requirement", "line": 40 },
+      "acceptance_criteria": [
+        "BINDING constraint: no memory/array of size proportional to N*N (i.e. no 32x32=1024-element score store) is written back / materialized in the RTL. This no-NxN-writeback / O(N)-running-state property is the binding fusion intent, NOT a literal 'exactly one physical pass over K'. A two-pass C1 scheme that re-streams K twice DOES satisfy this iron constraint.",
+        "Total intermediate score/stat storage is O(N) or O(d): an O(N) row-level score buffer (<=32 entries) IS PERMITTED per spec §4 line 44 ('O(N) or O(d) running state') and does NOT violate the fusion intent; plus m, l scalars and O accumulator (<=32 entries), per design notes.",
+        "K and V are consumed without materializing a full NxN score matrix; per-row score state is at most O(N) (<=32-entry row buffer). The number of physical passes over K (one for C3 true-online, two for C1) is an implementation choice (OPEN-1-003), not constrained by this iron requirement."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-001", "REQ-F-006"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-011",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "high",
+      "description": "A single rounding mode and saturation policy is locked and shared verbatim between RTL and the numpy golden model across all round/saturate points (scale, exp-LUT indexing, reciprocal, score*V, output requantize). This is the single bit-exact knob.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "5 Verification", "line": 51 },
+      "acceptance_criteria": [
+        "Exactly one rounding mode (selected in Phase 2: truncate / round-half-up / round-half-to-even) is applied at every rounding point; documented in design notes.",
+        "Saturation thresholds and behavior at every clamp/saturate point are identical between RTL and numpy golden.",
+        "A directed test exercising round-tie and saturation-boundary values passes bit-exact (zero mismatches)."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-005", "REQ-F-007", "REQ-F-008", "REQ-F-009"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-F-011] Spec requires bit-exact match but does NOT state which rounding mode. The mode is undetermined at Phase 1 and MUST be selected in Phase 2 (OPEN-1-002). This is the highest-criticality open knob."
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-012",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "medium",
+      "description": "Output O is produced from the normalized O accumulator. Output format (INT8 requantized vs fixed-point passthrough) is to be selected in Phase 2.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "3 Precision / Numeric Format", "line": 38 },
+      "acceptance_criteria": [
+        "O output port width and format match the Phase 2 decision (OPEN-1-001) and the numpy golden output format exactly.",
+        "Every O element is bit-exact vs the numpy golden output for all test vectors.",
+        "If INT8 requantize is chosen, the requantize round/saturate uses the locked rounding mode (REQ-F-011)."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-009", "REQ-F-011"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-F-012] Spec explicitly marks output O format as 'TBD - research' (line 38). Format undetermined at Phase 1; carried as OPEN-1-001. io_definition.json default = INT8 per selected-approach default."
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-013",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "medium",
+      "description": "A numpy fixed-point golden reference model is the bit-exact target. RTL must reproduce its output exactly.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "5 Verification", "line": 49 },
+      "acceptance_criteria": [
+        "A numpy fixed-point model exists and emits reference O for any Q/K/V vector.",
+        "RTL O matches numpy O with zero mismatching elements across the entire regression suite.",
+        "Golden model and RTL share the same locked constants (scale, LUTs, rounding) by construction or documented derivation.",
+        "The golden computes END-TO-END in INTEGER / FIXED-POINT arithmetic in the per-vector datapath: NO floating-point intermediate is used in the QK^T -> scale -> max-subtract -> exp-LUT -> sum -> reciprocal-LUT -> score*V -> normalize -> requantize path. The 1/sqrt(d_k) scale constant and the exp/reciprocal LUT contents are precomputed once as frozen integer constants (float may be used ONLY for this one-time offline constant/LUT generation, never per-vector), and are shared verbatim with RTL."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-001", "REQ-F-011"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-014",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "low",
+      "description": "DUT verification uses Verilator simulation driven by cocotb testbenches.",
+      "source": { "document": "specs/attention-core-spec.md", "section": "5 Verification", "line": 50 },
+      "acceptance_criteria": [
+        "Verilator compiles the RTL with zero errors.",
+        "cocotb test suite runs against the Verilated DUT and reports pass/fail per vector.",
+        "Regression includes directed (corner) and randomized vectors and is runnable on the CPU-only 18-core host."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-013"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-F-015",
+      "type": "functional",
+      "priority": "must",
+      "complexity": "low",
+      "description": "Synthesis uses Yosys with NO liberty file: generic/abc gate mapping producing area and timing estimates only (no commercial PDK, no liberty-based STA).",
+      "source": { "document": "specs/attention-core-spec.md", "section": "6 Synthesis", "line": 54 },
+      "acceptance_criteria": [
+        "Yosys elaborates and synthesizes the RTL to a generic/abc gate netlist with zero errors and no inferred latches.",
+        "An area estimate (gate/cell count) and a timing/critical-path estimate are produced from the generic mapping.",
+        "No liberty (.lib) file and no commercial PDK is required by the synthesis flow."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-001"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-P-001",
+      "type": "performance",
+      "priority": "should",
+      "complexity": "medium",
+      "description": "Throughput target (engine B / C1): the shared 32-wide adder-tree dot unit sustains ~1 dot (1 score) per cycle. Per-row compute is ~70 cycles PER ROW (not per whole problem); the whole-problem figure is ~2.0K-2.5K cycles for the 32-row problem (see REQ-P-002).",
+      "source": { "document": "docs/phase-1-research/selected-approach.md", "section": "Performance Targets", "line": 64 },
+      "acceptance_criteria": [
+        "Shared adder-tree dot unit produces one 32-term INT8 dot result per cycle in steady state (excluding pipeline fill).",
+        "Measured per-ROW compute cycle count is within +-25% of the ~70-cycle/ROW target (Phase 1 estimate; refine in Phase 2). The whole-problem (32-row) count is ~2.0K-2.5K cyc per REQ-P-002.",
+        "Metric definition is unambiguous: ~70 cyc is PER ROW; ~2.0K-2.5K cyc is PER 32-ROW PROBLEM. No '/problem' label is attached to the ~70 figure.",
+        "Throughput target is documented as a Phase-1 estimate, not a signoff constraint."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-004", "REQ-F-009"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-P-001 — RESOLVED INLINE] The earlier '~70 cyc/problem' label was a mislabel. RESOLVED: ~70 cyc is PER ROW; whole-problem (32 rows) is ~2.0K-2.5K cyc (REQ-P-002). This is a labeling fix, not a >=2-candidate research topic, so it is resolved inline here rather than promoted to an OPEN item. Phase-2 STA refinement of the per-row count (reuse-mux + LUT-index line items) is tracked in timing_constraints.json open_items_affecting_timing."
+      ],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-P-002",
+      "type": "performance",
+      "priority": "should",
+      "complexity": "medium",
+      "description": "Whole-problem latency target (engine B / C1): ~2.0K-2.5K compute cycles (QK^T ~1,024 + score*V ~1,024 + softmax/exp/reciprocal overhead) plus pipeline fill, with no NxN writeback stall.",
+      "source": { "document": "docs/phase-1-research/selected-approach.md", "section": "Performance Targets", "line": 65 },
+      "acceptance_criteria": [
+        "Total cycles from first Q/K/V accepted to last O produced is within +-25% of the 2.0K-2.5K estimate for C1 (Phase 1 estimate).",
+        "No latency contribution from materializing or re-reading a full NxN score matrix (consistent with REQ-F-010).",
+        "Latency target documented as a Phase-1 estimate."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-P-001", "REQ-F-010"],
+      "ambiguities": [],
+      "conflicts": []
+    },
+    {
+      "id": "REQ-P-003",
+      "type": "performance",
+      "priority": "may",
+      "complexity": "low",
+      "description": "Area budget: low-thousands of gates for combinational/control logic under Yosys generic/abc (no-liberty), approximately 3K-6K gates for C1. K/V buffers (~2KB INT8 = 16Kb sequential cells) are excluded from this combinational gate count.",
+      "source": { "document": "docs/phase-1-research/selected-approach.md", "section": "Performance Targets", "line": 68 },
+      "acceptance_criteria": [
+        "Yosys generic/abc combinational+control gate estimate for C1 is in the low-thousands range (target band 3K-6K gates), reported as a relative estimate.",
+        "K/V buffer sequential cells (~16Kb) are accounted separately and not conflated with the combinational gate budget.",
+        "Area figure documented as a Phase-1 relative estimate, not signoff."
+      ],
+      "violation_policy": "user_escalation",
+      "dependencies": ["REQ-F-015"],
+      "ambiguities": [
+        "[AMBIGUITY: REQ-P-003] 'low-thousands gates' is a relative estimate without a hard cap. No absolute gate ceiling is specified; treated as a soft 'may' target, not a binding limit."
+      ],
+      "conflicts": []
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "version": "1.0",
+  "phase": "phase-2-architecture",
+  "project": "fused-single-head-attention-core",
+  "core": "C1 fused single-head INT8 attention (two-pass softmax)",
+  "date": "2026-06-14",
+  "generated_by": "ref-model-dev",
+  "summary": "Fully on-chip design. External (DDR/HBM) memory bandwidth = 0. All operands (Q/K/V) and result (O) move only through streaming ports and on-chip buffers/LUTs. No latency-hiding / prefetch needed because there is no external memory in the per-problem datapath.",
+
+  "external_memory": {
+    "present": false,
+    "ddr_hbm_bandwidth_bytes_per_problem": 0,
+    "ddr_hbm_bandwidth_gbps": 0,
+    "rationale": "Q/K/V are streamed into on-chip buffers and O is streamed out; no DRAM round-trip between QK^T, softmax, and score*V (REQ-F-001 fusion, REQ-F-010 no NxN writeback). The reference model models all storage as local arrays — no ext_mem_read/ext_mem_write calls exist in the datapath."
+  },
+
+  "io_streaming": {
+    "input_beats_per_problem": {
+      "Q": 1024,
+      "K": 1024,
+      "V": 1024,
+      "note": "row-major, 1 INT8 element per beat per stream (OPEN-1-008 element-streaming baseline). 3 independent valid/ready streams."
+    },
+    "input_width_per_beat_bits": { "Q": 8, "K": 8, "V": 8, "aggregate_if_concurrent": 24 },
+    "output_beats_per_problem": { "O": 1024 },
+    "output_width_per_beat_bits": { "O": 8, "format": "INT8 requantized (OPEN-1-001 default)" },
+    "total_input_bytes_per_problem": 3072,
+    "total_output_bytes_per_problem": 1024
+  },
+
+  "on_chip_buffer_residency_bits": {
+    "K_buffer":        { "bits": 8192,  "shape": "32x32 INT8", "class": "SRAM(sp)",  "note": "fully buffered before pass-1" },
+    "V_buffer":        { "bits": 8192,  "shape": "32x32 INT8", "class": "SRAM(sp)",  "note": "buffered before score*V; lazy-V allowed" },
+    "Q_row_buffer":    { "bits": 256,   "shape": "32 INT8",    "class": "regfile",   "note": "one live row, 32R parallel into dot operands" },
+    "score_regfile":   { "bits": 704,   "shape": "32 x Q17.4 (22b)", "class": "regfile", "note": "two-pass barrier store (B4)" },
+    "exp_lut":         { "bits": 4096,  "shape": "256 x Q1.15", "class": "ROM",      "note": "frozen integer table (REQ-F-007)" },
+    "recip_lut":       { "bits": 1024,  "shape": "64 x Q0.16",  "class": "ROM",      "note": "frozen integer table (OPEN-1-006)" },
+    "exp_wbuf":        { "bits": 512,   "shape": "32 x Q1.15",  "class": "regfile",  "note": "32 exp weights latched 1/cyc from exp_lut, read 32-parallel as score*V operand A (F1-MEM-03 add)" },
+    "O_accumulator":   { "bits": 1024,  "shape": "32 x INT32",  "class": "regfile",  "note": "per-output-elem un-normalized exp*V accumulate" },
+    "m_l_scalars":     { "bits": 46,    "shape": "22b m + 24b l", "class": "flops",  "note": "running max / running sum" },
+    "total_bits":      24046,
+    "total_approx_kb": 23.5,
+    "kv_buffers_only_kb": 16.0,
+    "note": "F2-MEM-01 fix: total now includes exp_wbuf (512b). Full sequential ~24.3 Kb (K/V buffers = 16.0 Kb of that = the REQ-P-003 ~16 Kb scope; the remaining ~8 Kb = regfiles/ROMs/scalars, additive). All sequential cells excluded from the combinational gate budget."
+  },
+
+  "memory_latency_model": {
+    "internal_cycles": 1,
+    "external_cycles": 0,
+    "note": "Internal SRAM/regfile/ROM read latency = 1 cycle (single sys_clk domain, no CDC). No external memory => external latency term is absent (0), not 500. Latency-hiding/prefetch: NOT required."
+  },
+
+  "estimated_cycle_counts": {
+    "QK_T_dot_pass1": { "cycles": 1024, "basis": "N*N = 32*32 dots, 1 dot/cyc shared 32-wide adder-tree" },
+    "softmax_exp_sum_pass2": { "cycles": 1024, "basis": "32 exp-LUT lookups + sum-acc per row x 32 rows; SERIAL before score*V (R2 F2-PERF-01: score*V operand A = full 32-entry exp_wbuf, so all 32 exps latch before score*V dot-0; no overlap on the reuse-datapath)" },
+    "reciprocal": { "cycles": 64, "basis": "~1-2 cyc/row leading-one normalize + LUT x 32 rows" },
+    "score_V_dot": { "cycles": 1024, "basis": "N*d_v accumulations via 32-term dots, shared tree (reuse, OPEN-1-005); runs AFTER exp_wbuf fully latched" },
+    "output_normalize_requantize": { "cycles": 64, "basis": "~2 cyc/row 1/l mult + round/sat x 32 rows" },
+    "fsm_barrier_overhead": { "cycles": 128, "basis": "pass1->pass2 + row->row turnaround ~4 cyc x 32 rows" },
+    "total_estimate_low": 3264,
+    "total_estimate_high": 3328,
+    "total_estimate_typical": 3300,
+    "note": "R2 re-baseline (F2-PERF-01/02, Option A): two-pass C1, shared adder-tree time-multiplexed. exp-gen and score*V are SERIAL within a row (operand A = full exp_wbuf). Honest per-row ~102 cyc (QK^T 32 + exp/sum 32 + recip ~2 + score*V 32 + norm ~2 + barrier ~2); whole-problem ~32*102 + fill ~= 3.3K cyc. Replaces the prior ~2240 figure which assumed an exp/score*V overlap the reuse-datapath forbids. 1 dot/cyc steady-state rate is unaffected."
+  },
+
+  "timing_constraints_validation": {
+    "source": "docs/phase-1-research/timing_constraints.json",
+    "max_cycles_budget": 2500,
+    "estimated_typical_cycles": 3300,
+    "within_budget": false,
+    "per_row_budget_cycles": 70,
+    "per_row_estimate_cycles": 102,
+    "per_row_within_budget": false,
+    "user_ratification_required": true,
+    "note": "R2 re-baseline: ~3300 typical EXCEEDS 2500 max and the +25% ceiling 3125 by ~6%; per-row 102 EXCEEDS the +-25% band [52,88] by ~16%. REQ-P-001/002 are priority should, self-labeled non-binding Phase-1 estimates; functional iron (REQ-F-*) UNAFFECTED. Per REQ-P-* violation_policy=user_escalation, this miss is FLAGGED for user ratification (recorded as ADR). Phase-3 recovery options: double-buffer exp_wbuf, or REQ-A-005 C2 separate-accumulator fallback (area cost)."
+  },
+
+  "bandwidth_feasibility": {
+    "feasible": true,
+    "bottleneck": "none (compute-bound, fully on-chip)",
+    "external_bw_required_gbps": 0,
+    "external_bw_available_gbps": "N/A (no external memory)",
+    "fields": {
+      "bw_exceeds_any_interface": false,
+      "external_memory_round_trips": 0,
+      "input_stream_sustainable": "yes — 1 INT8/beat/stream at sys_clk easily feeds 1 dot/cyc; K/V prebuffered so ingest is not on the compute critical path",
+      "output_stream_sustainable": "yes — 1 INT8/beat out, 1024 beats, consumer-paced valid/ready",
+      "latency_hiding_needed": false,
+      "conclusion": "All data movement is on-chip; bandwidth exceeds nothing. The design is compute-bound by the shared 32-wide adder-tree (~3.3K cyc/problem after R2 re-baseline). Bandwidth is feasible by construction; the ~3.3K compute latency exceeds the non-binding REQ-P-002 estimate band (flagged for user ratification), but this is a compute-schedule matter, not a bandwidth limit."
+    }
+  }
+}

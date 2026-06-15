@@ -1,0 +1,17 @@
++incdir+exp_lut
++incdir+recip_lut
+include/attn_pkg.sv
+q_row_buf/q_row_buf.sv
+k_buf/k_buf.sv
+v_buf/v_buf.sv
+dot_engine/dot_engine.sv
+scale_unit/scale_unit.sv
+max_tracker/max_tracker.sv
+score_regfile/score_regfile.sv
+exp_lut/exp_lut.sv
+sum_acc/sum_acc.sv
+recip_lut/recip_lut.sv
+scorev_oacc/scorev_oacc.sv
+output_requant/output_requant.sv
+ctrl_fsm/ctrl_fsm.sv
+top/attn_core_top.sv

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+<testsuite timestamp="2026-06-15T18:40:07" hostname="DESKTOP-80KBJNV" package="ctrl_fsm" id="0" name="prove" tests="9" errors="0" failures="0" time="0" skipped="3">
+<properties>
+<property name="os" value="Linux"/>
+<property name="expect" value="PASS"/>
+<property name="status" value="PASS"/>
+</properties>
+<testcase classname="prove" name="build execution" time="0">
+</testcase>
+<testcase classname="prove" name="Property ASSERT in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:91.9-91.69" time="0" type="ASSERT" location="sim/formal/ctrl_fsm_props.sv:91.9-91.69" id="u_props.a_expvq_mirror">
+</testcase>
+<testcase classname="prove" name="Property ASSERT in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:54.7-54.35" time="0" type="ASSERT" location="sim/formal/ctrl_fsm_props.sv:54.7-54.35" id="u_props.a_onehot">
+</testcase>
+<testcase classname="prove" name="Property ASSERT in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:85.9-85.84" time="0" type="ASSERT" location="sim/formal/ctrl_fsm_props.sv:85.9-85.84" id="u_props.a_reqstall_mirror">
+</testcase>
+<testcase classname="prove" name="Property ASSERT in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:68.9-68.53" time="0" type="ASSERT" location="sim/formal/ctrl_fsm_props.sv:68.9-68.53" id="u_props.a_scorev_guard">
+</testcase>
+<testcase classname="prove" name="Property ASSERT in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:64.9-64.53" time="0" type="ASSERT" location="sim/formal/ctrl_fsm_props.sv:64.9-64.53" id="u_props.a_serial_barrier">
+</testcase>
+<testcase classname="prove" name="Property ASSERT in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:78.9-78.33" time="0" type="ASSERT" location="sim/formal/ctrl_fsm_props.sv:78.9-78.33" id="u_props.a_twopass">
+</testcase>
+<testcase classname="prove" name="Property COVER in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:98.7-98.50" time="0" type="COVER" location="sim/formal/ctrl_fsm_props.sv:98.7-98.50" id="u_props.c_reach_norm">
+<skipped />
+</testcase>
+<testcase classname="prove" name="Property COVER in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:99.7-99.52" time="0" type="COVER" location="sim/formal/ctrl_fsm_props.sv:99.7-99.52" id="u_props.c_reach_rowend">
+<skipped />
+</testcase>
+<testcase classname="prove" name="Property COVER in ctrl_fsm_fv at sim/formal/ctrl_fsm_props.sv:97.7-97.52" time="0" type="COVER" location="sim/formal/ctrl_fsm_props.sv:97.7-97.52" id="u_props.c_reach_scorev">
+<skipped />
+</testcase>
+<system-out>SBY 18:40:06 [ctrl_fsm_bmc] Removing directory '/home/kimsh/workspace/kernel_fusion_0/sim/formal/ctrl_fsm_bmc'.
+SBY 18:40:06 [ctrl_fsm_prove] Removing directory '/home/kimsh/workspace/kernel_fusion_0/sim/formal/ctrl_fsm_prove'.
+SBY 18:40:06 [ctrl_fsm_prove] Copy '/home/kimsh/workspace/kernel_fusion_0/sim/formal/gen/ctrl_fsm_fv.il' to '/home/kimsh/workspace/kernel_fusion_0/sim/formal/ctrl_fsm_prove/src/ctrl_fsm_fv.il'.
+SBY 18:40:06 [ctrl_fsm_prove] engine_0: smtbmc boolector
+SBY 18:40:06 [ctrl_fsm_prove] base: starting process &quot;cd ctrl_fsm_prove/src; yosys -ql ../model/design.log ../model/design.ys&quot;
+SBY 18:40:06 [ctrl_fsm_prove] base: finished (returncode=0)
+SBY 18:40:06 [ctrl_fsm_prove] prep: starting process &quot;cd ctrl_fsm_prove/model; yosys -ql design_prep.log design_prep.ys&quot;
+SBY 18:40:06 [ctrl_fsm_prove] prep: finished (returncode=0)
+SBY 18:40:06 [ctrl_fsm_prove] smt2: starting process &quot;cd ctrl_fsm_prove/model; yosys -ql design_smt2.log design_smt2.ys&quot;
+SBY 18:40:06 [ctrl_fsm_prove] smt2: finished (returncode=0)
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: starting process &quot;cd ctrl_fsm_prove; yosys-smtbmc -s boolector --presat --unroll --noprogress -t 24  --append 0 --dump-vcd engine_0/trace.vcd --dump-yw engine_0/trace.yw --dump-vlogtb engine_0/trace_tb.v --dump-smtc engine_0/trace.smtc model/design_smt2.smt2&quot;
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Solver: boolector
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: starting process &quot;cd ctrl_fsm_prove; yosys-smtbmc -s boolector --presat --unroll -i --noprogress -t 24  --append 0 --dump-vcd engine_0/trace_induct.vcd --dump-yw engine_0/trace_induct.yw --dump-vlogtb engine_0/trace_induct_tb.v --dump-smtc engine_0/trace_induct.smtc model/design_smt2.smt2&quot;
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 0..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 0..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 1..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 1..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 2..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 2..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 3..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 3..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 4..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 4..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: ##   0:00:00  Solver: boolector
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 5..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 5..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 6..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: ##   0:00:00  Trying induction in step 24..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 6..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: ##   0:00:00  Trying induction in step 23..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 7..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 7..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: ##   0:00:00  Trying induction in step 22..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 8..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: ##   0:00:00  Temporal induction successful.
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: ##   0:00:00  Status: passed
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 8..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: finished (returncode=0)
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.induction: Status returned by engine for induction: pass
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 9..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 9..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 10..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 10..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 11..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 11..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 12..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 12..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 13..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 13..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 14..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 14..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 15..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 15..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 16..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 16..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 17..
+SBY 18:40:06 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 17..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 18..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 18..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 19..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 19..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 20..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 20..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 21..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 21..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 22..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 22..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assumptions in step 23..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Checking assertions in step 23..
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: ##   0:00:00  Status: passed
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: finished (returncode=0)
+SBY 18:40:07 [ctrl_fsm_prove] engine_0.basecase: Status returned by engine for basecase: pass
+SBY 18:40:07 [ctrl_fsm_prove] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+SBY 18:40:07 [ctrl_fsm_prove] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:00 (0)
+SBY 18:40:07 [ctrl_fsm_prove] summary: engine_0 (smtbmc boolector) returned pass for basecase
+SBY 18:40:07 [ctrl_fsm_prove] summary: engine_0 (smtbmc boolector) returned pass for induction
+SBY 18:40:07 [ctrl_fsm_prove] summary: engine_0 did not produce any traces
+SBY 18:40:07 [ctrl_fsm_prove] summary: successful proof by k-induction.
+SBY 18:40:07 [ctrl_fsm_prove] DONE (PASS, rc=0)
+</system-out>
+<system-err>
+</system-err>
+</testsuite>
+</testsuites>

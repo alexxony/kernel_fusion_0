@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+<testsuite timestamp="2026-06-15T18:43:50" hostname="DESKTOP-80KBJNV" package="output_requant" id="0" name="bmc" tests="5" errors="0" failures="0" time="1" skipped="0">
+<properties>
+<property name="os" value="Linux"/>
+<property name="expect" value="PASS"/>
+<property name="status" value="PASS"/>
+</properties>
+<testcase classname="bmc" name="build execution" time="0">
+</testcase>
+<testcase classname="bmc" name="Property ASSERT in output_requant_fv at sim/formal/output_requant_props.sv:73.9-73.62" time="0" type="ASSERT" location="sim/formal/output_requant_props.sv:73.9-73.62" id="u_props.a_data_stable">
+</testcase>
+<testcase classname="bmc" name="Property ASSERT in output_requant_fv at sim/formal/output_requant_props.sv:57.9-57.76" time="0" type="ASSERT" location="sim/formal/output_requant_props.sv:57.9-57.76" id="u_props.a_int8_bound">
+</testcase>
+<testcase classname="bmc" name="Property ASSERT in output_requant_fv at sim/formal/output_requant_props.sv:65.9-65.84" time="0" type="ASSERT" location="sim/formal/output_requant_props.sv:65.9-65.84" id="u_props.a_sat_hi">
+</testcase>
+<testcase classname="bmc" name="Property ASSERT in output_requant_fv at sim/formal/output_requant_props.sv:66.9-66.84" time="0" type="ASSERT" location="sim/formal/output_requant_props.sv:66.9-66.84" id="u_props.a_sat_lo">
+</testcase>
+<testcase classname="bmc" name="Property ASSERT in output_requant_fv at sim/formal/output_requant_props.sv:67.9-68.67" time="0" type="ASSERT" location="sim/formal/output_requant_props.sv:67.9-68.67" id="u_props.a_sat_pass">
+</testcase>
+<system-out>SBY 18:43:50 [output_requant_bmc] Removing directory '/home/kimsh/workspace/kernel_fusion_0/sim/formal/output_requant_bmc'.
+SBY 18:43:50 [output_requant_bmc] Copy '/home/kimsh/workspace/kernel_fusion_0/sim/formal/gen/output_requant_fv.il' to '/home/kimsh/workspace/kernel_fusion_0/sim/formal/output_requant_bmc/src/output_requant_fv.il'.
+SBY 18:43:50 [output_requant_bmc] engine_0: smtbmc boolector
+SBY 18:43:50 [output_requant_bmc] base: starting process &quot;cd output_requant_bmc/src; yosys -ql ../model/design.log ../model/design.ys&quot;
+SBY 18:43:50 [output_requant_bmc] base: finished (returncode=0)
+SBY 18:43:50 [output_requant_bmc] prep: starting process &quot;cd output_requant_bmc/model; yosys -ql design_prep.log design_prep.ys&quot;
+SBY 18:43:50 [output_requant_bmc] prep: finished (returncode=0)
+SBY 18:43:50 [output_requant_bmc] smt2: starting process &quot;cd output_requant_bmc/model; yosys -ql design_smt2.log design_smt2.ys&quot;
+SBY 18:43:50 [output_requant_bmc] smt2: finished (returncode=0)
+SBY 18:43:50 [output_requant_bmc] engine_0: starting process &quot;cd output_requant_bmc; yosys-smtbmc -s boolector --presat --unroll --noprogress -t 20  --append 0 --dump-vcd engine_0/trace.vcd --dump-yw engine_0/trace.yw --dump-vlogtb engine_0/trace_tb.v --dump-smtc engine_0/trace.smtc model/design_smt2.smt2&quot;
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Solver: boolector
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 0..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 0..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 1..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 1..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 2..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 2..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 3..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 3..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 4..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 4..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 5..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 5..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 6..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 6..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 7..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 7..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 8..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 8..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 9..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 9..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 10..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 10..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 11..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 11..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 12..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 12..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 13..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 13..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 14..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 14..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 15..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 15..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 16..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 16..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 17..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 17..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 18..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 18..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assumptions in step 19..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Checking assertions in step 19..
+SBY 18:43:50 [output_requant_bmc] engine_0: ##   0:00:00  Status: passed
+SBY 18:43:50 [output_requant_bmc] engine_0: finished (returncode=0)
+SBY 18:43:50 [output_requant_bmc] engine_0: Status returned by engine: pass
+SBY 18:43:50 [output_requant_bmc] summary: Elapsed clock time [H:MM:SS (secs)]: 0:00:00 (0)
+SBY 18:43:50 [output_requant_bmc] summary: Elapsed process time [H:MM:SS (secs)]: 0:00:01 (1)
+SBY 18:43:50 [output_requant_bmc] summary: engine_0 (smtbmc boolector) returned pass
+SBY 18:43:50 [output_requant_bmc] summary: engine_0 did not produce any traces
+SBY 18:43:50 [output_requant_bmc] DONE (PASS, rc=0)
+</system-out>
+<system-err>
+</system-err>
+</testsuite>
+</testsuites>

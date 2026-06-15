@@ -1,0 +1,70 @@
+/*
+ * NanGate45 proxy Liberty for OSS gate-count estimation (Phase 5 V8/T8).
+ * Areas are NanGate45 FreePDK45 Open Cell Library nominal cell areas (um^2).
+ * NAND2_X1 = 0.798 um^2 is the NAND2-FO2 gate-equivalent normalization unit
+ * (per rtl-p5-verify-policy: gate_count = total_area_um2 / 0.798).
+ * Sequential cell (DFF) area included so flop-heavy storage is counted.
+ * This is an estimation library: timing arcs are nominal placeholders; the
+ * load-bearing data is the per-cell AREA used for NAND2-eq aggregation.
+ */
+library(nangate45_proxy) {
+  technology(cmos);
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  capacitive_load_unit (1.0, pf);
+  default_inout_pin_cap : 0.005;
+  default_input_pin_cap : 0.005;
+  default_output_pin_cap : 0.0;
+
+  /* combinational */
+  cell(NAND2_X1) { area : 0.798;
+    pin(A){direction:input;} pin(B){direction:input;}
+    pin(ZN){direction:output; function:"!(A*B)";} }
+  cell(NOR2_X1) { area : 0.798;
+    pin(A){direction:input;} pin(B){direction:input;}
+    pin(ZN){direction:output; function:"!(A+B)";} }
+  cell(INV_X1) { area : 0.532;
+    pin(A){direction:input;}
+    pin(ZN){direction:output; function:"!A";} }
+  cell(BUF_X1) { area : 0.798;
+    pin(A){direction:input;}
+    pin(Z){direction:output; function:"A";} }
+  cell(AND2_X1) { area : 1.064;
+    pin(A){direction:input;} pin(B){direction:input;}
+    pin(ZN){direction:output; function:"(A*B)";} }
+  cell(OR2_X1) { area : 1.064;
+    pin(A){direction:input;} pin(B){direction:input;}
+    pin(ZN){direction:output; function:"(A+B)";} }
+  cell(XOR2_X1) { area : 1.596;
+    pin(A){direction:input;} pin(B){direction:input;}
+    pin(Z){direction:output; function:"(A^B)";} }
+  cell(XNOR2_X1) { area : 1.596;
+    pin(A){direction:input;} pin(B){direction:input;}
+    pin(ZN){direction:output; function:"!(A^B)";} }
+  cell(MUX2_X1) { area : 1.596;
+    pin(A){direction:input;} pin(B){direction:input;} pin(S){direction:input;}
+    pin(Z){direction:output; function:"(A*!S)+(B*S)";} }
+  cell(AOI21_X1) { area : 1.064;
+    pin(A){direction:input;} pin(B1){direction:input;} pin(B2){direction:input;}
+    pin(ZN){direction:output; function:"!(A+(B1*B2))";} }
+  cell(OAI21_X1) { area : 1.064;
+    pin(A){direction:input;} pin(B1){direction:input;} pin(B2){direction:input;}
+    pin(ZN){direction:output; function:"!(A*(B1+B2))";} }
+
+  /* sequential: positive-edge DFF with async active-low reset */
+  cell(DFFRNQ_X1) {
+    area : 4.524;
+    ff(IQ, IQN) { clocked_on:"CK"; next_state:"D"; clear:"!RN"; }
+    pin(D){direction:input;}
+    pin(CK){direction:input; clock:true;}
+    pin(RN){direction:input;}
+    pin(Q){direction:output; function:"IQ";}
+  }
+  cell(DFFQ_X1) {
+    area : 4.256;
+    ff(IQ, IQN) { clocked_on:"CK"; next_state:"D"; }
+    pin(D){direction:input;}
+    pin(CK){direction:input; clock:true;}
+    pin(Q){direction:output; function:"IQ";}
+  }
+}

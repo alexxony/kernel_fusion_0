@@ -1,0 +1,216 @@
+{
+  "version": "1.0",
+  "phase": "phase-1-research",
+  "project": "fused-single-head-attention-core",
+  "note": "Phase-1 port spec. Streaming/handshake (valid/ready) interface. Single clock domain sys_clk / sys_rst_n (active-low). O output format default INT8 per OPEN-1-001 (subject to Phase 2). Element-streaming assumed (one INT8 element per beat) as the Phase-1 baseline; bus-packing is a Phase-2 micro-arch choice.",
+  "ports": [
+    {
+      "name": "sys_clk",
+      "direction": "input",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "rising",
+      "description": "Single system clock. All logic synchronous to rising edge.",
+      "related_req": ["REQ-F-001"]
+    },
+    {
+      "name": "sys_rst_n",
+      "direction": "input",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "low",
+      "description": "Synchronous active-low reset. Clears running state (m, l, accumulators) and control FSM.",
+      "related_req": ["REQ-F-001"]
+    },
+    {
+      "name": "i_q_data",
+      "direction": "input",
+      "width": 8,
+      "type": "logic signed",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "Q matrix element input, signed INT8. Streamed N*d_k = 1024 elements (row-major) for one problem.",
+      "related_req": ["REQ-F-002", "REQ-F-003"]
+    },
+    {
+      "name": "i_q_valid",
+      "direction": "input",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "Q stream valid: i_q_data is valid this cycle when high.",
+      "related_req": ["REQ-F-003"]
+    },
+    {
+      "name": "o_q_ready",
+      "direction": "output",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "Q stream ready: core can accept i_q_data when high. Transfer occurs when i_q_valid & o_q_ready.",
+      "related_req": ["REQ-F-003"]
+    },
+    {
+      "name": "i_k_data",
+      "direction": "input",
+      "width": 8,
+      "type": "logic signed",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "K matrix element input, signed INT8. Streamed N*d_k = 1024 elements (row-major) for one problem.",
+      "related_req": ["REQ-F-002", "REQ-F-003"]
+    },
+    {
+      "name": "i_k_valid",
+      "direction": "input",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "K stream valid.",
+      "related_req": ["REQ-F-003"]
+    },
+    {
+      "name": "o_k_ready",
+      "direction": "output",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "K stream ready. Transfer when i_k_valid & o_k_ready.",
+      "related_req": ["REQ-F-003"]
+    },
+    {
+      "name": "i_v_data",
+      "direction": "input",
+      "width": 8,
+      "type": "logic signed",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "V matrix element input, signed INT8. Streamed N*d_v = 1024 elements (row-major) for one problem.",
+      "related_req": ["REQ-F-002", "REQ-F-003"]
+    },
+    {
+      "name": "i_v_valid",
+      "direction": "input",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "V stream valid.",
+      "related_req": ["REQ-F-003"]
+    },
+    {
+      "name": "o_v_ready",
+      "direction": "output",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "V stream ready. Transfer when i_v_valid & o_v_ready.",
+      "related_req": ["REQ-F-003"]
+    },
+    {
+      "name": "o_o_data",
+      "direction": "output",
+      "width": 8,
+      "type": "logic signed",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "Output O matrix element, default signed INT8 (OPEN-1-001). Streamed N*d_v = 1024 elements (row-major). Width/format may change to fixed-point Qm.f if OPEN-1-001 resolves to passthrough.",
+      "related_req": ["REQ-F-012", "REQ-F-009"]
+    },
+    {
+      "name": "o_o_valid",
+      "direction": "output",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "O stream valid: o_o_data valid this cycle when high.",
+      "related_req": ["REQ-F-012"]
+    },
+    {
+      "name": "i_o_ready",
+      "direction": "input",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "O stream ready from downstream consumer. Transfer when o_o_valid & i_o_ready.",
+      "related_req": ["REQ-F-012"]
+    },
+    {
+      "name": "i_start",
+      "direction": "input",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "Start strobe: begins one attention problem; latches/arms input streaming and resets per-problem running state.",
+      "related_req": ["REQ-F-001"]
+    },
+    {
+      "name": "o_done",
+      "direction": "output",
+      "width": 1,
+      "type": "logic",
+      "clock_domain": "sys_clk",
+      "active_level": "high",
+      "description": "Done strobe: asserted when the full O matrix (all 1024 elements) has been produced for the current problem.",
+      "related_req": ["REQ-F-001", "REQ-P-002"]
+    }
+  ],
+  "interfaces": [
+    {
+      "name": "q_stream",
+      "kind": "valid/ready streaming",
+      "ports": ["i_q_data", "i_q_valid", "o_q_ready"],
+      "element_order": "row-major N x d_k (32x32 = 1024 INT8 beats)"
+    },
+    {
+      "name": "k_stream",
+      "kind": "valid/ready streaming",
+      "ports": ["i_k_data", "i_k_valid", "o_k_ready"],
+      "element_order": "row-major N x d_k (32x32 = 1024 INT8 beats)"
+    },
+    {
+      "name": "v_stream",
+      "kind": "valid/ready streaming",
+      "ports": ["i_v_data", "i_v_valid", "o_v_ready"],
+      "element_order": "row-major N x d_v (32x32 = 1024 INT8 beats)"
+    },
+    {
+      "name": "o_stream",
+      "kind": "valid/ready streaming",
+      "ports": ["o_o_data", "o_o_valid", "i_o_ready"],
+      "element_order": "row-major N x d_v (32x32 = 1024 beats); width per OPEN-1-001"
+    },
+    {
+      "name": "control",
+      "kind": "strobe",
+      "ports": ["i_start", "o_done"],
+      "element_order": "n/a"
+    }
+  ],
+  "inter_stream_ingest_ordering_note_phase2": {
+    "issue": "F1-DF-01 (Round 1 review): the three input streams (q/k/v) each have independent valid/ready, but the back-pressure / interleave / ordering contract between them is NOT fixed at Phase 1. domain-analysis B0 implies K and V are fully buffered (32x32 each) while Q is row-buffered (32).",
+    "phase1_baseline": "Element-streaming, one INT8 element per beat, row-major, 1024 beats per matrix per problem. No ordering dependency assumed across streams at the port boundary.",
+    "phase2_micro_arch_input_contract": [
+      "Confirm whether all of K must arrive before the first QK^T dot (likely yes: K is fully buffered 32x32 before pass-1 per B0).",
+      "Confirm whether V may arrive lazily, any time before the score*V phase (likely yes: V only consumed in pass-2 score*V).",
+      "Confirm whether Q may stream row-by-row interleaved with compute (Q row-buffered, 32 elements/row).",
+      "Define per-stream back-pressure behavior when one stream stalls while others are ready."
+    ],
+    "owner": "spec-analyst (Phase-2 micro-arch input contract; non-blocking for Phase 1)",
+    "tracked_as_open_item": "OPEN-1-008 (Q/K/V streaming ingest order and handshake granularity). The ingest order (row- vs column-major), handshake granularity, per-stream back-pressure contract, and K/V/Q buffer residency are formally owned by OPEN-1-008 and resolved in Phase 2. The phase1_baseline above (element-streaming, row-major, 1024 beats/matrix, independent valid/ready) is the default candidate."
+  },
+  "open_items_affecting_io": [
+    "OPEN-1-001 (output format: INT8 default vs fixed-point passthrough -> o_o_data width)",
+    "OPEN-1-008 (Q/K/V streaming ingest order + handshake granularity -> input port count/width, valid/ready semantics, buffer addressing)"
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "version": "1.0",
+  "phase": "phase-1-research",
+  "project": "fused-single-head-attention-core",
+  "estimate_disclaimer": "ALL values are ROUGH Phase-1 estimates. Synthesis is Yosys generic/abc no-liberty (REQ-F-015), so no liberty-based STA exists; frequency is a portfolio-reasonable target, not a signoff number. Cycle counts derive from selected-approach.md / candidate-comparison.md (engine B, C1). Refine in Phase 2/3.",
+  "clock_domains": [
+    {
+      "name": "sys_clk",
+      "frequency_mhz": 200,
+      "frequency_basis": "estimate",
+      "source": "external",
+      "reset_polarity": "active_low",
+      "gating": "none",
+      "note": "200 MHz (5 ns period) is a portfolio-reasonable target for a small INT8 datapath in generic mapping. Critical path expected at the QK^T adder-tree (log2(32)=5 add levels + INT32 carry). Single clock domain; no CDC."
+    }
+  ],
+  "cdc_crossings": [],
+  "per_block_throughput_targets": [
+    {
+      "block": "QK^T dot (engine B, 32-wide adder-tree)",
+      "target": "1 score (one 32-term INT8 dot) per cycle in steady state",
+      "basis": "estimate",
+      "total_cycles_est": "~1024 (N x N = 32 x 32 dots)",
+      "related_req": ["REQ-F-004", "REQ-P-001"]
+    },
+    {
+      "block": "exp LUT (256-entry direct)",
+      "target": "1 lookup per cycle (single-cycle ROM read), pipelined",
+      "basis": "estimate",
+      "total_cycles_est": "~32 per row over the score row (overlaps with softmax pass)",
+      "related_req": ["REQ-F-007"]
+    },
+    {
+      "block": "reciprocal LUT (1/l)",
+      "target": "1 lookup per row (single-cycle), plus optional normalize/index pipe stages",
+      "basis": "estimate",
+      "total_cycles_est": "~1 per row (32 total) + indexing latency",
+      "related_req": ["REQ-F-008"]
+    },
+    {
+      "block": "score*V (shared adder-tree, reuse)",
+      "target": "1 weighted-V dot per cycle in steady state (time-multiplexed on the same engine-B unit)",
+      "basis": "estimate",
+      "total_cycles_est": "~1024 (N x d_v accumulations via 32-term dots)",
+      "related_req": ["REQ-F-009", "REQ-P-001"]
+    }
+  ],
+  "latency_constraints": [
+    {
+      "path": "i_start (first Q/K/V accepted) -> o_done (last O element produced), whole problem",
+      "max_cycles": 2500,
+      "max_ns": 12500.0,
+      "basis": "estimate",
+      "note": "C1 whole-problem compute ~2.0K-2.5K cyc (QK^T ~1024 + score*V ~1024 + softmax/exp/recip overhead) + pipeline fill; at 200 MHz upper bound ~12.5 us. Reference floor C5 (single-MAC) ~66K cyc, sim-only sanity DUT.",
+      "related_req": ["REQ-P-002"]
+    },
+    {
+      "path": "per query row: scores -> max/sum -> normalize -> score*V -> O_i",
+      "max_cycles": 70,
+      "max_ns": 350.0,
+      "basis": "estimate",
+      "note": "Per-ROW compute ~70 cyc/ROW (consult per-row figure); whole-problem = 32 rows -> ~2.0K-2.5K cyc (see latency_constraints[0]). The ~70 figure is PER ROW, never per problem. Phase-1 estimate does NOT yet carry explicit line items for: (a) reuse-mux arbitration cycles on the shared dot unit (OPEN-1-005), (b) reciprocal/exp LUT index pipe-stage latency (OPEN-1-006/007). These are Phase-2 refinements; the +-25% band in REQ-P-001 AC absorbs them at Phase 1.",
+      "per_row_budget_line_items_phase2": [
+        "QK^T dot cycles (~32)",
+        "scale + max-track (overlapped, pass-1)",
+        "exp-LUT lookups + sum-acc (~32, pass-2) + LUT index pipe latency [OPEN-1-007, Phase-2 line item]",
+        "reciprocal LUT lookup + index normalize latency [OPEN-1-006, Phase-2 line item]",
+        "score*V dot cycles (~32) + reuse-mux arbitration cycles on shared dot unit [OPEN-1-005, Phase-2 line item]",
+        "output normalize + requantize"
+      ],
+      "related_req": ["REQ-P-001"]
+    },
+    {
+      "path": "QK^T adder-tree combinational critical path",
+      "max_cycles": 1,
+      "max_ns": 5.0,
+      "basis": "estimate",
+      "note": "log2(32)=5 adder levels + INT32 carry expected to be the critical path; target single-cycle at 200 MHz. Pipelining may be added in Phase 3 if the generic-mapping estimate exceeds 5 ns.",
+      "related_req": ["REQ-F-004", "REQ-P-001"]
+    }
+  ],
+  "throughput_constraints": [
+    {
+      "metric": "sustained dot throughput",
+      "target": "1 dot/cycle (engine B steady state)",
+      "basis": "estimate",
+      "related_req": ["REQ-P-001"]
+    },
+    {
+      "metric": "whole-problem rate",
+      "target": "~1 problem / ~2.0K-2.5K cycles",
+      "basis": "estimate",
+      "related_req": ["REQ-P-002"]
+    }
+  ],
+  "open_items_affecting_timing": [
+    "OPEN-1-003 (online softmax C3 adds running-rescale feedback path -> different critical path)",
+    "OPEN-1-005 (reuse mux vs separate score*V accumulator -> mux delay on dot unit critical path)",
+    "OPEN-1-006/OPEN-1-007 (LUT indexing pipe stages affect per-row latency)"
+  ]
+}

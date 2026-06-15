@@ -1,0 +1,139 @@
+{
+  "version": "1.0",
+  "phase": "phase-3-uarch",
+  "project": "attention-core",
+  "core": "C1 fused single-head INT8 attention core (two-pass online softmax)",
+  "date": "2026-06-14",
+  "generated_by": "p3-uarch-orchestrator (non-team sequential)",
+  "authority": 3,
+  "violation_policy_default": "agent_retry",
+  "note": "Phase 3 received ZERO OPEN-2-* items (P2 settled all 8 OPEN-1-* into REQ-A-001..008). Therefore no resolved_from/rejected_alternatives open-resolution chain exists. REQ-U-* below are the NEW microarchitecture-level binding decisions (pipeline structure, storage type selection, port-width derivations, FSM encoding, protocol bindings) that decompose from P1 (REQ-F-*) and P2 (REQ-A-*) iron. Zero-opens invariant honored: no open-requirements.json produced. Ambiguity score for each REQ-U-* <= 0.5 (re-analysis reproduces the same design given architecture.md constraints).",
+  "upstream_iron": [
+    "docs/phase-1-research/iron-requirements.json",
+    "docs/phase-2-architecture/iron-requirements.json"
+  ],
+  "requirements": [
+    {
+      "id": "REQ-U-001",
+      "title": "Single clock domain sys_clk / rst_n for all 13 modules; zero CDC; no synchronizers.",
+      "priority": "must",
+      "traces_to": ["REQ-F-001", "REQ-A-008"],
+      "uarch_modules": ["q_row_buf", "k_buf", "v_buf", "dot_engine", "scale_unit", "max_tracker", "score_regfile", "exp_lut", "sum_acc", "recip_lut", "scorev_oacc", "output_requant", "ctrl_fsm"],
+      "decision": "Every storage element and datapath register clocked by sys_clk, reset by rst_n. cdc_crossings=[]. Reset: async-assert / sync-deassert recommended (clock-domain-map.md).",
+      "upstream_compliance": "Consistent with architecture.md §1/§6 single-domain, timing_constraints.json cdc_crossings:[]. No upstream violation.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.05,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-001.AC-1", "description": "CDC structural scan reports zero unsynchronized crossings.", "test_method": "formal", "verifiable": true},
+        {"ac_id": "REQ-U-001.AC-2", "description": "All sequential elements use sys_clk/rst_n only (no second clock/reset net).", "test_method": "inspection", "verifiable": true}
+      ]
+    },
+    {
+      "id": "REQ-U-002",
+      "title": "dot_engine = throughput-preserving 3-stage pipelined 5-level INT32 adder-tree with internal 2:1 G10 operand mux (phase_sel).",
+      "priority": "must",
+      "traces_to": ["REQ-F-004", "REQ-F-009", "REQ-A-005", "REQ-P-001", "REQ-P-003"],
+      "uarch_modules": ["dot_engine"],
+      "decision": "L_PIPE=3 pipeline registers; one-time ~3-cyc fill, 1 dot/cyc steady state (throughput unchanged). Shared across QK^T (operand A=q_row 256b, B=k_row 256b) and score*V (operand A=exp_wbuf 512b Q1.15x32, B=v_row 256b) via 2:1 mux driven by ctrl_fsm phase_sel (1b). G10 mux is internal combinational sub-block, NOT a separate module.",
+      "upstream_compliance": "Implements REQ-A-005 reuse; preserves 1 dot/cyc rate (REQ-P-001 rate clause). Keeps single-tree area in REQ-P-003 band. No boundary change.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.30,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-002.AC-1", "description": "Steady-state throughput = 1 dot result per cycle after fill.", "test_method": "cocotb", "verifiable": true},
+        {"ac_id": "REQ-U-002.AC-2", "description": "QK^T and score*V phases share one adder-tree; phase_sel selects operands; results bit-exact vs refc dot.", "test_method": "cocotb", "verifiable": true},
+        {"ac_id": "REQ-U-002.AC-3", "description": "Pipeline fill latency is one-time per phase, not per-dot (no +1 cyc/dot penalty).", "test_method": "cocotb", "verifiable": true}
+      ]
+    },
+    {
+      "id": "REQ-U-003",
+      "title": "Frozen port-width derivations from Q-format chain; no magic-literal datapath widths.",
+      "priority": "must",
+      "traces_to": ["REQ-F-004", "REQ-F-005", "REQ-F-006", "REQ-F-007", "REQ-F-008", "REQ-F-009", "REQ-A-007"],
+      "uarch_modules": ["dot_engine", "scale_unit", "score_regfile", "max_tracker", "exp_lut", "sum_acc", "recip_lut", "scorev_oacc", "output_requant"],
+      "decision": "N=DK=DV=32. ROW_W=N*8=256. ACC_W=32. SCORE_W=18+4=22 (Q17.4). EXP_W=16 (Q1.15). EXP_WBUF_W=N*16=512. L_W=24 (Q6.15). INV_W=16 (Q0.16). NORM_SHIFT=EXP_FRAC(15)+RECIP_FRAC(16)=31. OUT_W=8. All widths are localparam derivations of {N,DK,DV,Q-fracs}, never literals.",
+      "upstream_compliance": "Verbatim matches architecture.md §7 Q-format chain and refc/src/attn_ref.c integer widths. No upstream violation.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.10,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-003.AC-1", "description": "Every datapath width localparam references a design parameter (N/DK/DV/frac), not a numeric literal.", "test_method": "inspection", "verifiable": true},
+        {"ac_id": "REQ-U-003.AC-2", "description": "Scaled score is Q17.4 (22b); exp Q1.15 (16b); sum Q6.15 (24b); 1/l Q0.16 (16b); output INT8 — bit-exact vs refc.", "test_method": "cocotb", "verifiable": true}
+      ]
+    },
+    {
+      "id": "REQ-U-004",
+      "title": "Single round-half-up realized at exactly 3 physical shift points {scale >>16, recip recompose >>e, normalize >>31}; requantize saturate-only.",
+      "priority": "must",
+      "traces_to": ["REQ-F-011", "REQ-F-005", "REQ-F-008", "REQ-F-012", "REQ-A-002", "REQ-A-001"],
+      "uarch_modules": ["scale_unit", "recip_lut", "output_requant"],
+      "decision": "round_half_up(v,f) = (v + (1<<(f-1))) >> f applied at: scale_unit >>16, recip_lut e-recompose >>e, output_requant normalize >>31. output_requant requantize INT32->INT8 = clip[-128,127] saturate-only (NO second round; MED-2 single-round lock).",
+      "upstream_compliance": "Implements REQ-A-002 / REQ-F-011 single rounding mode; matches refc round points {5,11,14} + sat-only requant (#15). No upstream violation.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.10,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-004.AC-1", "description": "Exactly 3 round-half-up sites; requantize performs no rounding (saturate only).", "test_method": "inspection", "verifiable": true},
+        {"ac_id": "REQ-U-004.AC-2", "description": "Output O bit-exact vs refc across all test vectors incl. round/sat boundary cases.", "test_method": "cocotb", "verifiable": true}
+      ]
+    },
+    {
+      "id": "REQ-U-005",
+      "title": "Storage type selection per block (flop array vs ROM vs SRAM) per Storage Selection Criteria.",
+      "priority": "must",
+      "traces_to": ["REQ-F-010", "REQ-F-007", "REQ-F-008", "REQ-A-006", "REQ-A-008", "REQ-P-003"],
+      "uarch_modules": ["q_row_buf", "k_buf", "v_buf", "score_regfile", "exp_lut", "recip_lut", "scorev_oacc"],
+      "decision": "q_row_buf 256b 32R+1W = flop array (32-parallel read prohibitive for SRAM). score_regfile 704b 1W/1R 0-latency barrier = flops. scorev_oacc 1024b RMW accumulate = flops. exp_wbuf 512b 1W+32R = flops. exp_lut 256x16 ROM. recip_lut 64x16 ROM. k_buf/v_buf 8192b width-asymmetric (8b W / 256b R) = flop array baseline (recommended at depth 32; byte-write-enable wide SRAM macro is documented P4 area-pressure fallback). No SRAM macro mandated; total seq ~16.5Kb excluded from comb gate budget.",
+      "upstream_compliance": "Matches architecture.md §6 classification; preserves REQ-F-010 O(N) on-chip state (no NxN writeback). Flop choices keep pass-2 critical loop at 0 SRAM latency.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.35,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-005.AC-1", "description": "score_regfile retains full 32-entry row across two-pass barrier; no NxN/external writeback occurs.", "test_method": "assertion", "verifiable": true},
+        {"ac_id": "REQ-U-005.AC-2", "description": "exp_lut and recip_lut implemented as constant ROM matching refc-generated table contents bit-for-bit.", "test_method": "inspection", "verifiable": true}
+      ]
+    },
+    {
+      "id": "REQ-U-006",
+      "title": "Two-pass barrier + SERIAL exp-gen->score*V barrier enforced by ctrl_fsm (exp_wbuf full before score*V dot-0).",
+      "priority": "must",
+      "traces_to": ["REQ-F-002", "REQ-F-006", "REQ-F-010", "REQ-A-003", "REQ-A-005"],
+      "uarch_modules": ["ctrl_fsm", "score_regfile", "exp_lut", "scorev_oacc"],
+      "decision": "Barrier-1: all 32 scaled scores written to score_regfile AND row max m final before pass-2 begins. Barrier-2 (ADR-005 SERIAL): all 32 exp_j latched into exp_wbuf before score*V dot-0 (operand A is the full 32-entry exp_wbuf on the shared tree, so exp-gen 32cyc and score*V 32cyc CANNOT overlap). ctrl_fsm one-hot 10-state FSM owns both barriers, phase_sel, all valid/ready, buffer addresses.",
+      "upstream_compliance": "Implements REQ-A-003 two-pass no-rescale + REQ-A-005 reuse-tree serial constraint (ADR-005, user-ratified). REQ-P-001/002 schedule consequence (~102/row, ~3.3K/problem) is the honest non-binding estimate; functional iron unaffected.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.20,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-006.AC-1", "description": "score*V dot-0 never fires before all 32 exp_wbuf entries valid.", "test_method": "assertion", "verifiable": true},
+        {"ac_id": "REQ-U-006.AC-2", "description": "pass-2 read of score_regfile strictly after pass-1 writes all 32 + m final.", "test_method": "assertion", "verifiable": true},
+        {"ac_id": "REQ-U-006.AC-3", "description": "No deadlock across input back-pressure, two barriers, and output stream.", "test_method": "formal", "verifiable": true}
+      ]
+    },
+    {
+      "id": "REQ-U-007",
+      "title": "Protocol binding per interface: external q/k/v/o = valid/ready streaming; internal = registered handoff / latched scalar / parallel read.",
+      "priority": "must",
+      "traces_to": ["REQ-F-001", "REQ-A-008", "REQ-F-003"],
+      "uarch_modules": ["q_row_buf", "k_buf", "v_buf", "output_requant", "ctrl_fsm", "dot_engine", "scale_unit", "max_tracker", "exp_lut", "sum_acc", "recip_lut", "scorev_oacc"],
+      "decision": "External ports i_q/k/v_data, o_o_data: valid/ready streaming, 1 INT8/beat, independent readys (consumer-paced, no deadlock). Internal: raw_score/scaled_score/weighted_v = single-cycle registered handoff; m, l, 1/l = latched scalars (held until consumed); q_row/k_row/v_row/exp_wbuf = parallel reads (combinational fan-out into dot_engine); phase_sel = mux control. Per protocol-assignments.md covering all 17 §5 paths.",
+      "upstream_compliance": "Matches architecture.md §5 interface timing-relationship column + §5 back-pressure contract (OPEN-1-008/REQ-A-008). No upstream violation.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.20,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-007.AC-1", "description": "External streams obey valid/ready: data stable while valid && !ready.", "test_method": "assertion", "verifiable": true},
+        {"ac_id": "REQ-U-007.AC-2", "description": "K full before first QK^T dot; V full before score*V; Q row-paced — enforced, no premature consume.", "test_method": "assertion", "verifiable": true}
+      ]
+    },
+    {
+      "id": "REQ-U-008",
+      "title": "BFM (SystemC TLM-2.0) is the per-block I/O golden for Phase 4-5; bit-exact to refc.",
+      "priority": "must",
+      "traces_to": ["REQ-F-013", "REQ-F-014", "REQ-F-015"],
+      "uarch_modules": ["q_row_buf", "k_buf", "v_buf", "dot_engine", "scale_unit", "max_tracker", "score_regfile", "exp_lut", "sum_acc", "recip_lut", "scorev_oacc", "output_requant", "ctrl_fsm"],
+      "decision": "bfm/ SystemC TLM-2.0 LT model re-hosts refc integer primitives; 13 per-block timestamped I/O logs (bfm/logs/<block>_io.log) archived as Phase 4-5 RTL unit-test golden. G4b: 104/104 vectors bit-exact vs refc (0/106496 elem mismatch).",
+      "upstream_compliance": "Reuses refc (REQ-F-013 numpy/integer golden); supports REQ-F-014 cocotb unit verification. No upstream violation.",
+      "violation_policy": "agent_retry",
+      "ambiguity_score": 0.10,
+      "acceptance_criteria": [
+        {"ac_id": "REQ-U-008.AC-1", "description": "BFM final O bit-exact vs refc on all shared vectors.", "test_method": "cocotb", "verifiable": true},
+        {"ac_id": "REQ-U-008.AC-2", "description": "13 per-block I/O logs exist and are populated for downstream RTL unit checks.", "test_method": "inspection", "verifiable": true}
+      ]
+    }
+  ]
+}

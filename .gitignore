@@ -1,0 +1,50 @@
+# === Build artifacts (regenerable via Makefile) ===
+**/build/
+**/obj_dir/
+*.o
+*.so
+*.a
+*.d
+
+# === Simulation outputs ===
+*.vcd
+*.fst
+*.wlf
+*.log
+**/sim/**/*_results.json
+**/engine_0/
+**/*.exe
+sim/**/run/
+
+# === Formal scratch ===
+sim/formal/**/model/
+sim/formal/**/engine_*/
+sim/formal/**/*.il
+!sim/formal/gen/*.il          # keep checked-in armed-cell IL if any are intentional goldens
+
+# === Synthesis scratch ===
+syn/work/
+syn/**/*.blif
+syn/vnet/
+
+# === Generated PDF (regenerable: make pdf) ===
+# design-note.pdf intentionally committed as a browsable artifact (force-added).
+
+# === Agent / tool internal state (not part of the design) ===
+.rat/
+.bkit/
+.claude/
+.serena/
+rat_config.json
+
+# === Editor / OS ===
+*.swp
+*~
+.DS_Store
+.vscode/
+.idea/
+
+# === Secrets (defense in depth — none should ever be here) ===
+.env
+*.key
+*_secret*

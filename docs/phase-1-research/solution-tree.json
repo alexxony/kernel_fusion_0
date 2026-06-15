@@ -1,0 +1,222 @@
+{
+  "meta": {
+    "project": "fused-single-head-attention-core",
+    "phase": "phase-1-research",
+    "date": "2026-06-14",
+    "source_spec": "specs/attention-core-spec.md",
+    "domain_consult_applied": true,
+    "dims_locked": { "seq_len": 32, "d_k": 32, "d_v": 32, "heads": 1 },
+    "precision_locked": { "qkv_in": "INT8", "qkt_accum": "INT32", "xv_accum": "INT32", "softmax": "fixed-point", "exp": "LUT", "reciprocal": "LUT" },
+    "constraints": { "no_nxn_writeback": true, "verify": "Verilator+cocotb vs numpy bit-exact", "synth": "Yosys no-liberty", "budget": "1-2 weeks portfolio" },
+    "key_findings": [
+      "Total work ~65.5K MACs for whole 32x32 problem; block-tiling (Flash Br x Bc) is OVER-ENGINEERED at N=32; full-row online softmax suffices.",
+      "QK^T options: A=sequential 1-MAC ~66K cyc; B=adder-tree 32-wide dot 1 score/cyc ~70 cyc, low-thousands gates, shareable for QK^T and score*V; C=row-parallel 32 dot-units ~200-400 cyc med-large; D=full 32x32 systolic 1024 PE over-engineered.",
+      "Softmax: per-row two-pass-no-matrix-store (easiest bit-exact, no running rescale) vs true online single-pass running rescale (canonical FA, higher bit-exact risk from order-of-ops).",
+      "exp: 256-entry direct LUT no interp; reciprocal: LUT not Newton-Raphson; round mode + saturation locked and shared with numpy."
+    ]
+  },
+
+  "scope_variants": {
+    "note": "Scope HARD-LOCKED by spec section 2/7. Level 1 is effectively a single node: 'full fused single-head attention core'. Only micro-scope freedoms remain.",
+    "fixed_node": "full-fused-core",
+    "micro_scope_choices": [
+      {
+        "id": "MS-OUT-FMT",
+        "topic": "Output O format",
+        "spec_ref": "section 3 line 38 (format TBD - research)",
+        "options": ["INT8 (requantize O after normalize, smaller IO)", "fixed-point Qm.f (carry full precision out, larger IO, easier bit-exact)"],
+        "default_recommendation": "fixed-point for first bit-exact bring-up; optional INT8 requantize stage as carry research item",
+        "open_item_ref": "OPEN-1 (output format)"
+      },
+      {
+        "id": "MS-CAUSAL",
+        "topic": "Causal mask",
+        "spec_ref": "section 8 line 70 (out of scope unless trivially free)",
+        "options": ["none (default, dense full attention)", "compile-time causal mask flag (cheap: skip/zero scores j>i in row loop)"],
+        "default_recommendation": "none; causal is a near-free compile-time generate-loop bound, list as optional carry but NOT a separate architecture",
+        "open_item_ref": "OPEN-2 (optional causal)"
+      }
+    ]
+  },
+
+  "architecture_dimensions": {
+    "qkt_engine": {
+      "A": "sequential single-MAC: 1 multiplier reused, ~66K cycles, smallest area, slowest",
+      "B": "adder-tree 32-wide dot: one 32-term INT8 dot per cycle -> 1 score/cyc, ~70 cyc total compute, low-thousands gates, SHAREABLE unit for both QK^T and score*V",
+      "C": "row-parallel 32 dot-units: 32 scores/cyc, ~200-400 cyc, medium-large area",
+      "D": "full 32x32 systolic 1024-PE array: over-engineered for 65.5K total MACs"
+    },
+    "softmax_flavor": {
+      "two-pass": "per-row two-pass, no score-matrix store: pass1 find max + accumulate exp-sum (recompute or buffer 32 scores per row), pass2 normalize. Easiest bit-exact, NO running rescale of O accumulator.",
+      "online": "true single-pass online running rescale (canonical Flash-Attention): maintain running m,l and rescale O accumulator each step. Higher bit-exact risk from order-of-operations."
+    },
+    "scorev_engine": {
+      "reuse": "score*V uses the SAME adder-tree dot unit as QK^T (only feasible/clean when qkt_engine=B), time-multiplexed",
+      "separate": "score*V has its own dedicated MAC/accumulator datapath, parallel to QK^T engine"
+    },
+    "level3_params": {
+      "exp_lut": ["256-entry direct LUT (no interp) [LOCKED default]", "smaller 128-entry (risk: bit-exact granularity)", "interpolated LUT (rejected: harder bit-exact)"],
+      "reciprocal": ["LUT [LOCKED default]", "Newton-Raphson (rejected: iterative, harder bit-exact)"],
+      "rounding": ["round-half-to-even (banker)", "truncate", "round-half-up"],
+      "q_format": ["score Qm.f after 1/sqrt(d_k) scale", "exp-output Q-format", "O accumulator Q-format"],
+      "note": "exp_lut=256 + reciprocal=LUT are LOCKED by domain consult. Rounding mode is the critical bit-exact knob: must be ONE mode shared verbatim with numpy golden. Carried as open item."
+    }
+  },
+
+  "leaf_candidates": [
+    {
+      "id": "C1",
+      "qkt_engine": "B",
+      "softmax_flavor": "two-pass",
+      "scorev_engine": "reuse",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "PRIMARY CANDIDATE. Adder-tree dot shared QK^T+score*V, per-row two-pass softmax (buffer 32 scores in a row-reg), easiest path to bit-exact, smallest credible portfolio design. ~70-cyc compute units, fits 1-2wk.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C2",
+      "qkt_engine": "B",
+      "softmax_flavor": "two-pass",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Same as C1 but dedicated score*V datapath -> simpler control (no time-mux arbitration) at cost of a 2nd accumulator. Good fallback if reuse muxing complicates timing.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C3",
+      "qkt_engine": "B",
+      "softmax_flavor": "online",
+      "scorev_engine": "reuse",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Canonical Flash-Attention demonstrator: shared dot unit + true single-pass online running rescale of O. Highest portfolio 'story' value (real FA online softmax) but higher bit-exact risk from running-rescale order-of-ops.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C4",
+      "qkt_engine": "B",
+      "softmax_flavor": "online",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Online softmax with dedicated score*V accumulator (rescale applied to its own accumulator). Cleaner pipelining of rescale vs dot than reuse-mux; modest extra area.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C5",
+      "qkt_engine": "A",
+      "softmax_flavor": "two-pass",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Minimal-area baseline: single-MAC sequential QK^T (~66K cyc), two-pass softmax. Tiny gate count, useful as area floor / sanity DUT, but slow. Carried as low-effort reference point.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C6",
+      "qkt_engine": "C",
+      "softmax_flavor": "two-pass",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Row-parallel 32 dot-units: one full score row (32 scores) per ~cycle, then two-pass softmax over the buffered row. Faster than B but medium-large area; reasonable if throughput showcase desired within budget.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C7",
+      "qkt_engine": "B",
+      "softmax_flavor": "two-pass",
+      "scorev_engine": "reuse",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "C1 + optional compile-time CAUSAL mask (generate-loop bound j<=i, zero/skip upper scores). Near-free micro-scope variant; demonstrates masking with no datapath change.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C8",
+      "qkt_engine": "B",
+      "softmax_flavor": "two-pass",
+      "scorev_engine": "reuse",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "C1 + INT8 requantized output (extra requantize/saturate stage on O). Micro-scope MS-OUT-FMT=INT8 variant; smaller output IO, adds one rounding/saturation point to lock vs numpy.",
+      "status": "carry",
+      "prune_reason": null
+    },
+    {
+      "id": "C9",
+      "qkt_engine": "C",
+      "softmax_flavor": "online",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Row-parallel + online rescale. Combines medium-large area with online bit-exact risk; only justified if both throughput AND canonical-FA story wanted. Borderline for 1-2wk budget.",
+      "status": "pruned",
+      "prune_reason": "Stacks two cost/risk axes (32-unit area + online order-of-ops bit-exact risk) with no clear portfolio gain over C3 (FA story) or C6 (throughput). Exceeds 1-2wk verification budget."
+    },
+    {
+      "id": "C10",
+      "qkt_engine": "A",
+      "softmax_flavor": "online",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Sequential single-MAC + online rescale. ~66K-cycle sequential engine gains nothing from online (no memory pressure at N=32) yet pays online bit-exact risk.",
+      "status": "pruned",
+      "prune_reason": "Worst of both: slowest engine AND online rescale risk, no benefit. Online softmax solves a memory problem that does not exist at N=32 with a sequential engine."
+    },
+    {
+      "id": "C11",
+      "qkt_engine": "D",
+      "softmax_flavor": "online",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Full 32x32 systolic 1024-PE array, blocked Br x Bc Flash tiling, online rescale. Textbook 'big' Flash-Attention accelerator.",
+      "status": "pruned",
+      "prune_reason": "Massively over-engineered: 1024 PEs for only 65.5K total MACs; block-tiling unnecessary at N=32. Cannot bring up + verify bit-exact + synth in 1-2wk. Explicitly flagged over-engineered by domain consult."
+    },
+    {
+      "id": "C12",
+      "qkt_engine": "D",
+      "softmax_flavor": "two-pass",
+      "scorev_engine": "separate",
+      "exp_lut": "256-direct",
+      "reciprocal": "LUT",
+      "notes": "Systolic 1024-PE with simpler two-pass softmax.",
+      "status": "pruned",
+      "prune_reason": "Systolic array (D) over-engineered for the MAC count regardless of softmax flavor; same budget/area objection as C11. Listed for completeness of the QK^T=D branch."
+    }
+  ],
+
+  "pruned_summary": {
+    "total_leaves": 12,
+    "carried": ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"],
+    "carried_count": 8,
+    "pruned": ["C9", "C10", "C11", "C12"],
+    "pruned_count": 4,
+    "prune_rationale_groups": {
+      "systolic_over_engineered": ["C11", "C12"],
+      "stacked_cost_and_online_risk_no_gain": ["C9", "C10"]
+    },
+    "recommended_primary": "C1",
+    "recommended_fallbacks": ["C2 (separate score*V if mux timing hurts)", "C3 (canonical online-softmax story)"],
+    "recommended_reference_floor": "C5 (min-area sequential baseline)"
+  },
+
+  "open_items_for_phase2": [
+    { "id": "OPEN-1", "topic": "Output O format INT8 vs fixed-point", "candidates": ["INT8 requantize", "fixed-point passthrough"], "decided_in": "phase-2-architecture" },
+    { "id": "OPEN-2", "topic": "Optional compile-time causal mask", "candidates": ["none", "causal generate-bound"], "decided_in": "phase-2-architecture" },
+    { "id": "OPEN-3", "topic": "Rounding mode locked across exp-LUT/reciprocal/requantize", "candidates": ["round-half-to-even", "truncate", "round-half-up"], "decided_in": "phase-2-architecture", "criticality": "high (single bit-exact knob shared verbatim with numpy)" },
+    { "id": "OPEN-4", "topic": "Softmax flavor two-pass vs online", "candidates": ["two-pass (low bit-exact risk)", "online (canonical FA story)"], "decided_in": "phase-2-architecture" }
+  ]
+}

@@ -1,0 +1,9 @@
+// attn.vlt — Verilator lint waiver config for the attention core.
+// Rationale: attn_pkg is a SHARED parameter package; each module legitimately
+// consumes a subset of the frozen iron localparams (REQ-U-003 single source of truth).
+// UNUSEDPARAM on the shared package is expected and not a defect.
+`verilator_config
+lint_off -rule UNUSEDPARAM -file "*/include/attn_pkg.sv"
+// score_regfile is a no-reset flop array per uArch spec §10 (data overwritten each row
+// before read; ctrl_fsm gates reads on pass-1-complete). sys_rst_n kept for port uniformity.
+lint_off -rule UNUSEDSIGNAL -file "*/score_regfile/score_regfile.sv" -match "*sys_rst_n*"

@@ -1,0 +1,168 @@
+{
+  "phase": "phase-2-architecture",
+  "authority": 2,
+  "project": "fused-single-head-attention-core",
+  "source": "docs/phase-2-architecture/hw-candidate-review.md, docs/phase-2-architecture/architecture.md, reviews/phase-2-architecture/ref-model-review.md",
+  "upstream_iron": ["docs/phase-1-research/iron-requirements.json"],
+  "date": "2026-06-14",
+  "note": "REQ-A-* architecture requirements. Each resolves one P1 OPEN-1-* item. violation_policy 'agent_retry' (authority=2). All REQ-A-* verified NOT to contradict any P1 iron requirement (upstream_compliance per entry). Ambiguity score <= 0.5 required for iron; OPEN-1-001 flagged at 0.45 (resolved by shipping INT8 + build-time passthrough param) and recorded as ADR.",
+  "requirements": [
+    {
+      "id": "REQ-A-001",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-001",
+      "priority": "must",
+      "description": "Output O format = INT8 requantized (signed 8-bit), produced by output_requant from the normalized INT32 O accumulator. A build-time parameter OUT_FMT={INT8(default), PASSTHRU} exposes a 32-bit fixed-point passthrough output for first bring-up / golden cross-check; the iron/shipped format is INT8.",
+      "resolution_rationale": "INT8 is the selected-approach default and the production-realistic quantized-attention output (smallest output IO: 8b vs 32b). The requantize round/saturate reuses the single locked rounding mode (REQ-A-002), so the added round point costs no new bit-exact knob. The PASSTHRU build param de-risks first bring-up (validate the datapath before the requantize round point) without changing the shipped contract.",
+      "rejected_alternatives": [
+        "fixed-point Qm.f passthrough as the shipped format: larger output IO (32b), not the production case; kept ONLY as a build-time bring-up aid, not iron."
+      ],
+      "upstream_compliance": "Satisfies REQ-F-012 (output format selected in Phase 2; O port width + format match numpy golden). Requantize uses REQ-F-011 locked mode. No contradiction with any P1 iron.",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "o_o_data port = signed INT8 (8b); O stream = 1024 beats row-major.",
+        "With OUT_FMT=INT8, every O element bit-exact vs numpy golden INT8 over full regression (zero mismatches).",
+        "With OUT_FMT=PASSTHRU, pre-requantize Q-format output bit-exact vs golden pre-requantize value."
+      ],
+      "ambiguity_score": 0.45,
+      "ambiguity_note": "Near the <=0.5 iron line (INT8-vs-passthrough is genuinely re-litigable). Resolved by shipping INT8 + retaining passthrough as build param. Recorded as ADR."
+    },
+    {
+      "id": "REQ-A-002",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-002",
+      "priority": "must",
+      "description": "Single rounding mode = round-half-up, implemented as (v + (1<<(f-1))) >> f (add half-LSB then arithmetic shift), applied verbatim at EVERY physical round point: boundary 5 (scale -> Q17.4), boundary 11 (reciprocal recompose >>e), boundary 14 (normalize O_i x 1/l via >>31). Boundary 15 (requantize) is saturate-only (its round is realized by boundary 14's >>31 - single round, no double-round). This is the single bit-exact knob shared verbatim with the numpy/C golden.",
+      "resolution_rationale": "round-half-up is the cheapest deterministic mode to mirror exactly in numpy/C integer arithmetic (one constant adder + arithmetic shift per round point), with deterministic tie handling (ties go toward +inf). Negative-tie behavior verified UB-clean in the C model (arithmetic right shift). Realized physical round points = {5,11,14}; the ref model (refc/) is bit-exact against this and passed ref-model-review.md.",
+      "rejected_alternatives": [
+        "truncate (toward zero): simplest but introduces a consistent negative bias across scale->exp->normalize that degrades INT8 output vs a true-rounding mode.",
+        "round-half-to-even (banker): unbiased but more logic and trickier to mirror byte-for-byte in numpy integer ops; no portfolio benefit at this scale."
+      ],
+      "upstream_compliance": "Directly closes REQ-F-011 ambiguity (mode was undetermined at P1). Applied at all round points in REQ-F-005/007/008/009/012 round chains. No contradiction with P1 iron.",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "Exactly one mode (round-half-up) at every round point; documented in design notes.",
+        "Directed tie/saturation-boundary test (values landing exactly on *.5 LSB at scale, recip recompose, normalize) passes bit-exact (zero mismatches).",
+        "RTL and golden share the same round-half-up macro/derivation byte-for-byte."
+      ],
+      "ambiguity_score": 0.25
+    },
+    {
+      "id": "REQ-A-003",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-003",
+      "priority": "must",
+      "description": "Softmax flavor = per-row two-pass (C1): pass-1 computes all 32 scaled scores + row max m; barrier; pass-2 computes exp(score-m), sum l, and un-normalized score*V. No running rescale of the O accumulator. C3 true-online running-rescale is a post-bit-exact STRETCH only (separate ADR if pursued).",
+      "resolution_rationale": "Two-pass has a single shared round point per stage and no order-of-operations divergence from numpy (lowest bit-exact risk, the dominant portfolio risk). Fits the 1-2 week budget; frozen Phase-1 primary selection. Satisfies the binding fusion intent (REQ-F-010 no-NxN-writeback) via a 32-deep score regfile.",
+      "rejected_alternatives": [
+        "true-online C3 (running m,l + rescale O each step by exp(m-m')): canonical FlashAttention, higher portfolio narrative but higher order-of-ops bit-exact risk vs numpy; stretch only after C1 is bit-exact."
+      ],
+      "upstream_compliance": "Satisfies REQ-F-006 (max-subtract, per-row two-pass) and REQ-F-010 (no NxN writeback; O(N) score regfile permitted; physical pass count is an implementation choice). No contradiction with P1 iron.",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "exp() input = (scaled_score_j - m) where m = row max; computation order matches numpy golden bit-exact.",
+        "No 32x32 (NxN) score matrix materialized; only O(N) score regfile (<=32) + m, l scalars + O accumulator.",
+        "O accumulator is never rescaled mid-row (two-pass, no running rescale)."
+      ],
+      "ambiguity_score": 0.10
+    },
+    {
+      "id": "REQ-A-004",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-004",
+      "priority": "should",
+      "description": "Causal mask = omitted from the shipped datapath (dense full attention, scope-locked). A compile-time parameter CAUSAL (default 0) is reserved as a near-free generate-bound option (zero/skip scores j>i) with no datapath change; if ever enabled it must mirror numpy masking exactly.",
+      "resolution_rationale": "Spec lists causal masking out of scope unless trivially free. Omitting keeps scope locked to the 1-2 week budget; the CAUSAL compile-time flag costs ~zero datapath area (generate-loop bound only) and preserves future optionality without bit-exact risk to the default dense path.",
+      "rejected_alternatives": [
+        "include causal mask in shipped path: adds masked-path acceptance criteria and scope-creep risk for no portfolio gain at the default dense build."
+      ],
+      "upstream_compliance": "Consistent with REQ-F-001 (dense SDPA) and REQ-F-006. No contradiction with P1 iron (causal was out-of-scope at P1).",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "Default build (CAUSAL=0) computes dense full attention, bit-exact vs golden.",
+        "CAUSAL parameter exists, defaults 0, and adds no datapath area when 0 (generate-bound only).",
+        "If CAUSAL=1, masked scores j>i are zeroed/skipped to match numpy masked golden exactly."
+      ],
+      "ambiguity_score": 0.15
+    },
+    {
+      "id": "REQ-A-005",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-005",
+      "priority": "must",
+      "description": "score*V engine = reuse (C1): one shared 32-wide INT8 adder-tree dot_engine is time-multiplexed via a 2:1 operand mux (FSM phase select) across the QK^T phase and the score*V phase. C2 (separate dedicated score*V accumulator) is the documented fallback only if the reuse mux timing/control proves problematic in Phase 2/3.",
+      "resolution_rationale": "Reuse holds combinational+control area in the 3-6K gate band (REQ-P-003); a separate engine (C2) would push ~7-8K gates. The 2:1 operand mux adds a small delay on the dot operand path (folded into the ~4.95ns critical-path estimate, thin but single-cycle feasible at 200MHz); pipeline/carry-select is the Phase-3 escape if the generic-mapping estimate exceeds 5ns.",
+      "rejected_alternatives": [
+        "separate C2 dedicated score*V accumulator: simpler control, no time-mux, but +1 accumulator area (~7-8K gates total) and no throughput gain at N=32; kept as conditional fallback only."
+      ],
+      "upstream_compliance": "Satisfies REQ-F-004 / REQ-F-009 (shared INT8->INT32 dot for both phases), REQ-P-001/REQ-P-003 (1 dot/cyc, low-thousands gates). No contradiction with P1 iron.",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "Single dot_engine instance services both QK^T and score*V via FSM phase-select mux.",
+        "Combinational+control gate estimate stays in the 3-6K band (Yosys generic/abc).",
+        "Dot unit sustains 1 dot/cycle steady state in both phases."
+      ],
+      "ambiguity_score": 0.30
+    },
+    {
+      "id": "REQ-A-006",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-006",
+      "priority": "must",
+      "description": "Reciprocal (1/l) scheme = leading-one (range-reduce) normalize of l + 64-entry mantissa-indexed LUT + shift recompose. l in Q6.15 [1.0, 32.0] -> leading-one exponent e in {0..5} + 6-bit mantissa index -> LUT (Q0.16) -> recompose by >>e with round-half-up on the e-shift. Output 1/l in Q0.16 [1/32, 1.0]; l=1.0 -> 1/l=1.0 (unrepresentable in Q0.16) saturates to 0xFFFF. No divide-by-zero (l>=1.0 guaranteed by max-subtract).",
+      "resolution_rationale": "Leading-one normalize + 64-entry mantissa LUT gives uniform relative accuracy across the [1.0,32.0] dynamic range at small ROM cost (64 x 16b = 1024b), versus a direct truncated-index LUT that would need many more entries for equal accuracy at small l. >>e recompose with round-half-up keeps the single-knob rounding (REQ-A-002) consistent. Q0.16 saturate at l=1.0 is format-correct (sub-LSB bias only); widening to Q1.16 rejected to keep the 16b chain. Ref model bit-exact and ratified (ref-model-review MED-1, LOCK).",
+      "rejected_alternatives": [
+        "direct truncated-index LUT over [1.0,32.0]: simpler indexing but poor accuracy at small l for equal ROM size, or large ROM for equal accuracy.",
+        "widen 1/l to Q1.16 (17b) to represent exactly 1.0: avoids the l=1.0 saturate but breaks the 16b chain for sub-LSB benefit; rejected."
+      ],
+      "upstream_compliance": "Closes REQ-F-008 ambiguity (LUT size + index normalization + output Q-format). LUT method (not Newton-Raphson) preserved; l>=1.0 bound and no-div0 honored. No contradiction with P1 iron.",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "Reciprocal obtained from a 64-entry LUT (no Newton-Raphson); leading-one normalize + >>e recompose with round-half-up.",
+        "1/l output Q0.16; l=1.0 -> 0xFFFF saturate; bit-exact vs golden recip table + recompose for all l in [1.0,32.0].",
+        "Normalized weight w_j path bit-exact vs golden for all vectors."
+      ],
+      "ambiguity_score": 0.35
+    },
+    {
+      "id": "REQ-A-007",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-007",
+      "priority": "must",
+      "description": "Score and exp-LUT fixed-point formats (closes REQ-F-005 score Qm.f ambiguity). Scale const = 11585 (Q0.16, frozen, shared verbatim). Scaled score = round_half_up(raw_INT32 * 11585 >> 16) producing Q17.4 signed score (the single >>16 yields the .4 frac directly; no separate reframe shift). exp argument = (score - m) in Q17.4, clamped/saturated to [-16, 0]; arguments < -16 underflow to the smallest LUT entry (exp->0). exp LUT = 256 entries, direct linear index = top 8 bits of (m - score) at step 2^-4 (16/256) -> a direct bit-slice of the Q17.4 score (no rescale stage between score and exp index). exp output = Q1.15 unsigned (1.0 = 0x8000).",
+      "resolution_rationale": "Choosing score frac bits = 4 makes the exp-LUT index step (2^-4) equal the score fractional granularity, so the exp index is a direct bit-slice of the score with NO intermediate rescale stage - this is the crux that removes a round point and an arithmetic stage. Q17.4 (22b) holds the post-scale score range +/-~92682 with margin. Clamp R=16 matches domain-analysis (exp arg in [-16,0]) and covers the realistic argument range with negligible clamping error. Single >>16 (REQ-A-002 round) is the only round point at scale.",
+      "rejected_alternatives": [
+        "scaled/shifted fixed-point index requiring an extra rescale between score and exp index: adds an arithmetic+round stage for no benefit once score .4 frac == index step.",
+        "alternate score frac bit counts (e.g. .8): misaligns score frac with the 2^-4 index step, forcing a rescale stage."
+      ],
+      "upstream_compliance": "Closes REQ-F-005 (score Qm.f) and REQ-F-007 (exp index Q-format + clamp) ambiguities; preserves the single frozen Q0.16=11585 scale const (REQ-F-005 value-sharing contract) and 256 direct entries (REQ-F-007). Consistent with REQ-F-006. No contradiction with P1 iron.",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "Scale const = 11585 (Q0.16) shared byte-for-byte RTL<->golden; scaled score = round_half_up(raw*11585>>16) -> Q17.4.",
+        "exp arg clamp [-16,0]; arg<-16 -> smallest LUT entry; index = direct 8-bit slice (step 2^-4) of Q17.4 score, no rescale.",
+        "256-entry exp LUT, Q1.15 output, table bit-exact vs golden generator; full chain bit-exact vs numpy."
+      ],
+      "ambiguity_score": 0.30
+    },
+    {
+      "id": "REQ-A-008",
+      "type": "architecture",
+      "resolved_from": "OPEN-1-008",
+      "priority": "must",
+      "description": "Q/K/V ingest = row-major element-streaming (Phase-1 baseline), one INT8 element per beat, 1024 beats/matrix, independent valid/ready per stream. Buffer residency: K fully buffered (k_buf 32x32, 8192b) before the first QK^T dot; V buffered (v_buf 32x32, 8192b) before the score*V phase (may arrive lazily any time before pass-2 score*V); Q row-buffered (q_row_buf 32, 256b) and may stream row-by-row interleaved with compute. Per-stream back-pressure: the core deasserts a stream's ready when its target buffer is full or not yet consumable; streams stall independently with no cross-stream ordering dependency at the port boundary.",
+      "resolution_rationale": "Element-streaming row-major matches the P1 io_definition baseline (no port renegotiation), keeps input port count/width minimal (1 INT8 + valid/ready per stream), and the K-before-pass1 / lazy-V / Q-row-interleaved residency exactly matches the two-pass C1 consumption order (domain-analysis B0). Independent back-pressure per stream simplifies the producer contract. Fully on-chip; single sys_clk; no CDC.",
+      "rejected_alternatives": [
+        "fully-prebuffered (all Q/K/V land before any compute): simplest control but largest input SRAM and no streaming-compute overlap; Q residency need is only one row, so full Q prebuffer wastes area.",
+        "column-major / transposed-K ingest: could save a transpose buffer feeding the dot engine but changes the buffer write pattern and diverges from the row-major io_definition baseline; not needed at N=32."
+      ],
+      "upstream_compliance": "Consistent with REQ-F-002 (fixed 32x32 shapes), REQ-F-003 (signed INT8 streams), REQ-F-010 (single streaming pass intent; O(N) state). Refines io_definition.json without changing port semantics. No contradiction with P1 iron.",
+      "violation_policy": "agent_retry",
+      "acceptance_criteria": [
+        "Each input stream accepts 1 signed INT8/beat, row-major, 1024 beats/matrix, with independent valid/ready.",
+        "K fully resident before first QK^T dot; V resident before score*V phase; Q consumed per-row interleaved.",
+        "When one stream stalls, others proceed independently; no cross-stream ordering deadlock."
+      ],
+      "ambiguity_score": 0.20
+    }
+  ]
+}

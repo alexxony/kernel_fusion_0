@@ -1,0 +1,17 @@
+# Phase 5 V8/T8 — full-design ASIC synthesis estimation (yosys-slang + NanGate45 proxy)
+plugin -i slang
+read_slang -F rtl/filelist_top.f --top attn_core_top
+hierarchy -check -top attn_core_top
+# generic synthesis to gates
+synth -top attn_core_top -flatten
+# map flops + combinational to proxy stdcells
+dfflibmap -liberty syn/lib/nangate45_proxy.lib
+abc -liberty syn/lib/nangate45_proxy.lib
+# clean + report
+opt_clean
+setundef -zero
+check
+write_verilog -noattr syn/vnet/attn_core_top_netlist.v
+tee -o syn/reports/stat_top.txt stat -liberty syn/lib/nangate45_proxy.lib
+# latch detection (should be empty)
+tee -o syn/reports/latch_check.txt select -count t:*latch* t:*DLATCH* t:*dlatch*

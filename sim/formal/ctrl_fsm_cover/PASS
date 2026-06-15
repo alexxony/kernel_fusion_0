@@ -1,0 +1,12 @@
+Elapsed clock time [H:MM:SS (secs)]: 0:00:04 (4)
+Elapsed process time [H:MM:SS (secs)]: 0:00:06 (6)
+engine_0 (smtbmc boolector) returned pass
+cover trace: engine_0/trace0.vcd
+cover trace: engine_0/trace0.yw
+  reached cover statement ctrl_fsm_fv.\u_props.c_reach_scorev at sim/formal/ctrl_fsm_props.sv:97.7-97.52 step 71
+cover trace: engine_0/trace1.vcd
+cover trace: engine_0/trace1.yw
+  reached cover statement ctrl_fsm_fv.\u_props.c_reach_norm at sim/formal/ctrl_fsm_props.sv:98.7-98.50 step 104
+cover trace: engine_0/trace2.vcd
+cover trace: engine_0/trace2.yw
+  reached cover statement ctrl_fsm_fv.\u_props.c_reach_rowend at sim/formal/ctrl_fsm_props.sv:99.7-99.52 step 136

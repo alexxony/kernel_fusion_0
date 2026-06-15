@@ -1,0 +1,18 @@
+[options]
+mode bmc
+depth 20
+
+[engines]
+smtbmc boolector
+
+[script]
+# CRIT-001 fix: read pre-elaborated RTLIL produced by the slang FV flow
+# (sim/formal/gen/regen_formal.sh). yosys read_verilog -sv -formal does NOT elaborate SV bind,
+# yielding 0 property cells (the old vacuous V2 suite). The slang FV wrapper (output_requant_fv:
+# DUT + props inline-instantiated, internals wired via slang-resolved hierarchical refs) arms
+# 5 REAL $check cells against DRIVEN datapath nets (u_dut.norm_q is an $aldff, not a free input).
+read_rtlil output_requant_fv.il
+prep -top output_requant_fv
+
+[files]
+gen/output_requant_fv.il
